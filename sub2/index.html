@@ -1151,7 +1151,7 @@ body[data-ver="V2"][data-route="login"]:not([data-v2-peek="1"]) #v2ConsoleAuth {
 .ag .st.w { color: var(--white); font-weight: 700; }
 
 /* Compact height safeguard for smaller 1080p/125%-DPI laptop windows */
-@media (max-height: 850px) {
+@media (max-width: 1020px) and (max-height: 850px) {
   .p { height: clamp(124px, 16.8vh, 154px); }
   #v1RightDock { padding: 0 22px 16px; }
   .v1-mode-tabs { margin-bottom: 12px; }
@@ -1801,6 +1801,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 }
 
 </style>
+<link rel="stylesheet" href="viewport.css">
 </head>
 <body data-ver="V1" data-route="home" data-theme="site">
 <div class="app">
@@ -3143,23 +3144,28 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   }
 
   const chkEl = document.getElementById('chk');
+  let calloutWidth = 0, calloutHeight = 0;
+  new ResizeObserver(() => {
+    calloutWidth = chkEl.offsetWidth;
+    calloutHeight = chkEl.offsetHeight;
+  }).observe(chkEl);
   const v1DockEl = document.getElementById('v1RightDock');
   const v1VeilEl = document.getElementById('v1FocusVeil');
-  let v1CabinRightPx = 0;
+  let v1CabinRightPx = 0, stageScale = 1;
 
   function positionV1Cabin() {
     if (!v1DockEl) return;
-    if (uiState.ver === 'V1' && W > 920) {
+    if (uiState.ver === 'V1' && W > 1020) {
       // Anchor steadily to the resting 1.0x wide-shot visual center of the left inner-web sphere
-      const dockW = v1DockEl.offsetWidth || 488;
-      const dyW = Math.min(R * 0.82, 185);
+      const dockW = v1DockEl.getBoundingClientRect().width;
+      const dyW = Math.min(R * 0.82, 185 * dockW / 564);
       const dxW = Math.sqrt(Math.max(0, R * R - dyW * dyW));
       const restingRimX = cx + dxW;
       const sphereCenterX = restingRimX * 0.5;
       const safeX = clamp(sphereCenterX, dockW * 0.5 + 18, Math.max(dockW * 0.5 + 18, restingRimX - dockW * 0.5 - 22));
-      const px = Math.round(safeX) + 'px';
-      v1DockEl.style.left = px;
-      if (v1VeilEl) v1VeilEl.style.left = px;
+      const left = `${100 * Math.round(safeX) / W}%`;
+      v1DockEl.style.left = left;
+      if (v1VeilEl) v1VeilEl.style.left = left;
       v1CabinRightPx = safeX + dockW * 0.5;
     } else {
       v1DockEl.style.left = '50%';
@@ -3170,9 +3176,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
   function drawCallout() {
     const a = -thS * 0.32;
-    const wx = cx + Math.cos(a) * (RO + 30), wy = cy + Math.sin(a) * (RO + 30);
+    const wx = cx + Math.cos(a) * (RO + 30 * stageScale), wy = cy + Math.sin(a) * (RO + 30 * stageScale);
     const anchor = toScreen(wx, wy);
-    const box = toScreen(wx + 115, wy - 38);
+    const box = toScreen(wx + 115 * stageScale, wy - 38 * stageScale);
     const minLeft = (uiState.ver === 'V1' && W > 920) ? (v1CabinRightPx + 20) : 12;
     const anchorVis = anchor.x >= minLeft - 40 && anchor.x <= W + 60 && anchor.y >= -40 && anchor.y <= H + 40;
     if (!anchorVis) {
@@ -3180,8 +3186,8 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       return;
     }
     chkEl.style.opacity = '1';
-    const bx = clamp(box.x, minLeft, Math.max(minLeft, W - 265));
-    const by = clamp(box.y, 16, H - 86);
+    const bx = clamp(box.x, minLeft, Math.max(minLeft, W - calloutWidth - 16));
+    const by = clamp(box.y, 16, H - calloutHeight - 16);
     chkEl.style.transform = `translate(${Math.round(bx)}px,${Math.round(by)}px)`;
     S.setTransform(DPR, 0, 0, DPR, 0, 0);
     S.strokeStyle = isLightStage() ? 'rgba(32,40,50,.38)' : 'rgba(230,233,238,.58)'; S.lineWidth = 0.9;
@@ -3996,14 +4002,16 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
      ========================================================================= */
   let panelTick = 0, started = false, ready = false, rzT = null;
   function resizeStage() {
-    const r = stage.getBoundingClientRect();
+    const r = stage.parentElement.getBoundingClientRect();
     W = r.width; H = r.height;
     stage.width = Math.round(W * DPR); stage.height = Math.round(H * DPR);
     // V1 gives a generous left inner-web sphere (0.082W), V3 shifts further right (0.165W)
-    cx = W * (uiState.ver === 'V3' && W > 920 ? 0.165 : uiState.ver === 'V1' && W > 920 ? 0.082 : 0.07);
+    stageScale = Number(getComputedStyle(v1DockEl).zoom) || 1;
+    const designWidth = W > 1020 ? Math.min(W, 2560 * stageScale) : W;
+    cx = designWidth * (uiState.ver === 'V3' && W > 920 ? 0.165 : uiState.ver === 'V1' && W > 920 ? 0.082 : 0.07);
     cy = H * 0.5;
-    R = Math.max(H * 0.78, W * 0.305);
-    RO = R + Math.max(92, Math.min(242, H * 0.30, W * 0.132)) * C.ringWidth;
+    R = Math.max(H * 0.78, designWidth * 0.305);
+    RO = R + Math.max(92 * stageScale, Math.min(242 * stageScale, H * 0.30, W * 0.132)) * C.ringWidth;
     RMAX = Math.hypot(W - cx, H / 2) + 60;
     thV = Math.asin(Math.min(1, (H / 2 + 60) / R));
     thS = Math.asin(Math.min(1, (H / 2 + 40) / RO));
@@ -4108,9 +4116,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       if (el.dataset.origTxt == null) el.dataset.origTxt = el.textContent;
     });
 
-    const stackRect = stack.getBoundingClientRect();
-    const cw = Math.max(300, stackRect.width + 20);
-    const ch = Math.max(260, stackRect.height + 12);
+    const stackRect = fxC.getBoundingClientRect();
+    const cw = Math.max(1, stackRect.width);
+    const ch = Math.max(1, stackRect.height);
     fxC.width = Math.round(cw * DPR);
     fxC.height = Math.round(ch * DPR);
     const ctx = fxC.getContext('2d');
@@ -4121,8 +4129,8 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const r = el.getBoundingClientRect();
       return {
         el,
-        x: Math.max(4, r.left - stackRect.left + 10),
-        y: Math.max(2, r.top - stackRect.top + 6),
+        x: Math.max(4, r.left - stackRect.left),
+        y: Math.max(2, r.top - stackRect.top),
         w: Math.max(60, r.width),
         h: Math.max(22, r.height),
         delay: (idx % 3) * 0.014 // ultra-tight 0~28ms micro-stagger so all modules fire together!
