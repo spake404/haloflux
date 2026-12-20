@@ -626,7 +626,7 @@ function resizeStage() {
   thV = Math.asin(Math.min(1, (H / 2 + padY) / R));
   thS = Math.asin(Math.min(1, (H / 2 + padY * 0.85) / RO));
   buildWeb(); buildLanes(); buildCards(); buildOuter();
-  trailC = mkd(2 * R + 4, 2 * R + 4, 1);
+  trailC = mkd(2 * R + 4, 2 * R + 4, Math.min(DPR, 1) * 0.65);
   farC = document.createElement('canvas'); farC.width = Math.max(1, Math.ceil(W * FS)); farC.height = Math.max(1, Math.ceil(H * FS)); farC.x = farC.getContext('2d');
   glowC = document.createElement('canvas');
   glowC.width = Math.max(1, Math.ceil(W / GS)); glowC.height = Math.max(1, Math.ceil(H / GS)); glowC.x = glowC.getContext('2d');
@@ -639,7 +639,7 @@ function resizeStage() {
 
 /* ---------- inner web ---------- */
 function buildWeb() {
-  const size = 2 * R + 4, d = 1;
+  const size = 2 * R + 4, d = Math.min(DPR, 1) * 0.75;
   webBase = mkd(size, size, d);
   webLayers = [0, 1, 2].map(() => mkd(size, size, d));
   const all = [webBase, ...webLayers];
@@ -825,7 +825,7 @@ function spawnFlare(a) {
 }
 function buildLanes() {
   lanePad = Math.ceil(Math.max(W, H) * 0.18);
-  laneC = mkd(W + lanePad * 2, H + lanePad * 2, DPR);
+  laneC = mkd(W + lanePad * 2, H + lanePad * 2, Math.max(0.5, DPR * 0.5));
   const x = laneC.x;
   x.translate(lanePad, lanePad);
   for (let i = 0; i < 700; i++) {
@@ -886,6 +886,30 @@ function hazeEnv(h) {
   return a * o * (0.85 + 0.15 * Math.sin(h.age * 30));      // slight flicker
 }
 const EDGE_A = [0.28, 0.62, 1];
+// Share buckets only within a compositing plane. Group subpixel strokes by
+// coverage (alpha × width), retaining their mean opacity and total coverage.
+const beamBins = Array.from({ length: 15 }, () => ({ xy: [], alpha: 0, coverage: 0 }));
+function addBeam(bin, x, y, x1, y1, alpha, width) {
+  if (alpha <= 0) return;
+  bin.xy.push(x, y, x1, y1);
+  bin.alpha += alpha;
+  bin.coverage += alpha * width;
+}
+function flushBeams() {
+  for (let i = 0; i < beamBins.length; i++) {
+    const bin = beamBins[i], xy = bin.xy;
+    if (!xy.length) continue;
+    S.strokeStyle = GR['s' + (i % 3)];
+    S.globalAlpha = Math.min(1, bin.alpha * 4 / xy.length);
+    S.lineWidth = bin.coverage / bin.alpha;
+    S.beginPath();
+    for (let j = 0; j < xy.length; j += 4) {
+      S.moveTo(xy[j], xy[j + 1]); S.lineTo(xy[j + 2], xy[j + 3]);
+    }
+    S.stroke();
+    xy.length = bin.alpha = bin.coverage = 0;
+  }
+}
 function drawStrands(Lr, collect) {
   const span = RMAX - RO - 20, r0 = RO + 3, rot = ringRot * Lr.rotK + Lr.off;
   const lenM = halo.active ? (0.78 + halo.load * 0.28 + halo.burst * 0.34) : 1;
@@ -901,16 +925,21 @@ function drawStrands(Lr, collect) {
     const alpha = Math.min(1, w.lum * Lr.lumK * (0.3 + 0.7 * Math.min(1, w.len * 1.8)) * C.beamBright * brtM * (Lr.dyn === 'bounce' ? C.beamBounce : 1));
     if (alpha < 0.005) continue;
     const lwW = Lr.lw * w.lwK * C.beamWidth;
-    const paths = [new Path2D(), new Path2D(), new Path2D()];
+    const glow = w.lum > 0.85 ? Math.min(1, alpha * 0.06 * C.beamGlow * glwM) : 0;
     for (let k = 0; k < w.n; k++) {
       const a = a0 + (k + 0.5) * Lr.step, ca = Math.cos(a), sa = Math.sin(a);
       const edge = Math.sin(Math.PI * (k + 0.5) / w.n), b = edge < 0.38 ? 0 : edge < 0.72 ? 1 : 2;
       const pr = w.prof[k];
       const l = L * pr * (0.5 + 0.5 * Math.sqrt(edge)) * (0.92 + 0.08 * Math.sin(T * w.pf[k] + w.pp[k]));
       const solid = l * (Lr.solidK + 0.3 * pr * (1 - Lr.solidK));
-      paths[b].moveTo(cx + ca * r0, cy + sa * r0); paths[b].lineTo(cx + ca * (r0 + solid), cy + sa * (r0 + solid));
+      const da = alpha * EDGE_A[b], coverage = da * w.lwK * Lr.lw;
+      const level = coverage < 0.12 ? 0 : coverage < 0.34 ? 1 : coverage < 0.75 ? 2 : 3;
+      const x = cx + ca * r0, y = cy + sa * r0;
+      const x1 = cx + ca * (r0 + solid), y1 = cy + sa * (r0 + solid);
+      addBeam(beamBins[level * 3 + w.tint], x, y, x1, y1, da, lwW);
+      if (b === 2 && glow > 0) addBeam(beamBins[12 + w.tint], x, y, x1, y1, glow, lwW * 2.5);
       if (!collect) continue;
-      const tail = l - solid, da = alpha * EDGE_A[b];
+      const tail = l - solid;
       if (tail > 6) for (let d = 0; d < 2; d++) {
         const ph = (w.flow + w.ds[k] + d * 0.5) % 1;
         const s0 = solid + tail * ph, s1 = Math.min(l, s0 + 3 + tail * 0.22 * (1 - ph * 0.5));
@@ -918,18 +947,23 @@ function drawStrands(Lr, collect) {
       }
       if ((k + (T * 12 | 0)) % 4 === 0) collect.tip.push(ca, sa, l, da);
     }
-    S.strokeStyle = GR['s' + w.tint]; S.lineWidth = lwW;
-    for (let b = 0; b < 3; b++) { S.globalAlpha = alpha * EDGE_A[b]; S.stroke(paths[b]); }
-    if (w.lum > 0.85 && C.beamGlow > 0) { S.globalAlpha = Math.min(1, alpha * 0.06 * C.beamGlow * glwM); S.lineWidth = lwW * 2.5; S.stroke(paths[2]); }
   }
 }
 const hash = x => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };
-function radialLines(a0, a1, st, r0, L, seed, lo) {
-  S.beginPath();
+// Three fine alpha levels per tint, with one soft glow pass per tint.
+function addBundle(h, length, level, alpha, flare, tint) {
+  const r0 = RO + 3, angle = h.a + ringRot, step = OSTEP * (flare ? 0.45 : 0.55);
+  const lo = flare ? 0.4 : 0.45;
+  const fine = beamBins[level * 3 + tint], glow = beamBins[12 + tint];
+  const fineAlpha = Math.min(1, alpha * (flare ? 1 : 0.6));
+  const glowAlpha = Math.min(1, alpha * (flare ? 0.06 : 0.05));
   let k = 0;
-  for (let a = a0; a < a1; a += st, k++) {
-    const l = L * (lo + (1 - lo) * hash(k + seed)), ca = Math.cos(a), sa = Math.sin(a);
-    S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * (r0 + l), cy + sa * (r0 + l));
+  for (let a = angle - h.w / 2; a < angle + h.w / 2; a += step, k++) {
+    const r1 = r0 + length * (lo + (1 - lo) * hash(k + h.seed));
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const x = cx + ca * r0, y = cy + sa * r0, x1 = cx + ca * r1, y1 = cy + sa * r1;
+    addBeam(fine, x, y, x1, y1, fineAlpha, flare ? 0.8 : 0.55);
+    addBeam(glow, x, y, x1, y1, glowAlpha, flare ? 2.6 : 2.2);
   }
 }
 /* ---- fly-out streaks: shoot outward and never retract, interleaved with the beams ----
@@ -974,42 +1008,34 @@ function onBeatFlyers() {
 }
 const FLY_A = [0.16, 0.36, 0.7];
 function drawFlyers(bursts) {
-  const buckets = {};
+  const bright = bursts ? C.burstBright : C.flyerBright;
   for (const f of flyers) {
     if (f.burst !== bursts) continue;
     const a = normA(f.a + ringRot);
     if (a < -thS - 0.05 || a > thS + 0.05) continue;
-    const key = f.tint * 10 + f.lv + (f.lw > 1.15 ? 100 : 0) + (f.burst ? 1000 : 0);
-    (buckets[key] || (buckets[key] = [])).push(f, a);
+    const r0 = Math.max(RO + 3, f.r - f.len), r1 = f.r;
+    if (r1 <= r0) continue;
+    const ca = Math.cos(a), sa = Math.sin(a), thick = f.lw > 1.15;
+    const alpha = Math.min(1, FLY_A[f.lv] * bright);
+    const level = (thick ? 2 : 1) * alpha;
+    const bin = beamBins[(level < 0.65 ? 0 : level < 1.4 ? 3 : 6) + f.tint];
+    addBeam(bin, cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1, alpha, (thick ? 1.5 : 0.8) * C.flyerWidth);
   }
-  for (const key in buckets) {
-    const arr = buckets[key], f0 = arr[0];
-    S.strokeStyle = f0.tint ? GR.s1 : GR.s0; S.globalAlpha = Math.min(1, FLY_A[f0.lv] * (f0.burst ? C.burstBright : C.flyerBright)); S.lineWidth = ((key % 1000) >= 100 ? 1.5 : 0.8) * C.flyerWidth;
-    S.beginPath();
-    for (let i = 0; i < arr.length; i += 2) {
-      const f = arr[i], a = arr[i + 1], r0 = Math.max(RO + 3, f.r - f.len), r1 = f.r;
-      if (r1 <= r0) continue;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * r1, cy + sa * r1);
-    }
-    S.stroke();
-  }
+  flushBeams();
   S.globalAlpha = 1;
 }
 function drawOuterFar() {
-  const span = RMAX - RO - 20, r0 = RO + 3;
-  // haze bundles 鈥?very dense, faint lines that merge into soft bands
+  const span = RMAX - RO - 20;
   for (const h of hazes) {
     const e = hazeEnv(h); if (e <= 0.01) continue;
     if (h.seed === undefined) h.seed = rnd() * 1000;
-    const L = h.cur * span;
-    radialLines(h.a + ringRot - h.w / 2, h.a + ringRot + h.w / 2, OSTEP * 0.55, r0, L, h.seed, 0.45);
-    S.strokeStyle = GR['s' + (h.tint === 1 ? 0 : h.tint === 2 ? 2 : 1)];
-    S.globalAlpha = Math.min(1, h.alpha * e * 0.05 * C.hazeBright); S.lineWidth = 2.2; S.stroke();
-    S.globalAlpha = Math.min(1, h.alpha * e * 0.6 * C.hazeBright); S.lineWidth = 0.55; S.stroke();
+    const a = h.alpha * e, tint = h.tint === 1 ? 0 : h.tint === 2 ? 2 : 1;
+    addBundle(h, h.cur * span, a < 0.10 ? 0 : a < 0.23 ? 1 : 2, a * C.hazeBright, false, tint);
   }
+  flushBeams();
   drawStrands(strandLayers[0], null);   // far strands
   drawStrands(strandLayers[1], null);   // mid strands
+  flushBeams();
   drawFlyers(false);                    // single fly-outs live in the background
   S.globalAlpha = 1;
 }
@@ -1019,6 +1045,7 @@ function drawOuterNear() {
   drawStrands(strandLayers[2], col);
   drawStrands(strandLayers[4], col);   // wave / rebound layer
   drawStrands(strandLayers[3], null);   // near thick strokes
+  flushBeams();
   S.strokeStyle = '#fff'; S.lineWidth = 1.05;
   for (const lv of [0.35, 0.65, 1]) {
     S.globalAlpha = Math.min(1, lv * C.dashBright); S.beginPath();
@@ -1036,15 +1063,13 @@ function drawOuterNear() {
     S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6);
   }
   drawFlyers(true);                     // burst packets are in the foreground
-  S.strokeStyle = GR.s0;
   for (const f of flares) {
     if (f.seed === undefined) f.seed = rnd() * 1000;
     const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
     const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)));
-    radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.45, r0, L, f.seed, 0.4);
-    S.globalAlpha = Math.min(1, e * 0.06 * C.flareBright); S.lineWidth = 2.6; S.stroke();
-    S.globalAlpha = Math.min(1, e * C.flareBright); S.lineWidth = 0.8; S.stroke();
+    addBundle(f, L, e < 0.1 ? 0 : e < 0.4 ? 1 : 2, e * C.flareBright, true, 0);
   }
+  flushBeams();
   S.globalAlpha = 1;
 }
 

@@ -59,7 +59,12 @@
     })()
   };
   const P = { ...DEFAULTS };
+  function applyGeneralProperties(props) {
+    const fps = Number(props?.fps);
+    if (Number.isFinite(fps) && fps > 0) window.__wpTargetFps = Math.max(15, Math.min(240, fps));
+  }
   const query = new URLSearchParams(location.search);
+  if (query.has('fps')) applyGeneralProperties({ fps: query.get('fps') });
   for (const key of ['audioReact', 'audioSpectrum']) {
     if (query.has(key)) P[key] = !['false', '0'].includes(query.get(key));
   }
@@ -240,6 +245,7 @@
 
   /* ---------- Wallpaper Engine 回调 ---------- */
   window.wallpaperPropertyListener = {
+    applyGeneralProperties,
     applyUserProperties(props) {
       if (!props) return;
       const firstWE = !fromWE;
