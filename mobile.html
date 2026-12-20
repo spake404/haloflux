@@ -208,6 +208,7 @@ header::-webkit-scrollbar{display:none}
   </section>
 </div>
 
+<script src="halo-gl-lines.js"></script>
 <script src="manual-camera.js"></script>
 <script src="audio-reactive.js"></script>
 <script src="audio-ui.js"></script>
@@ -242,6 +243,11 @@ let webBase, webLayers = [], layerEnv = [0, 0, 0], trailC, glowC, glowBlurC, lan
 let curves = [], runners = [], comets = [], cards = [], wedges = [], pulses = [];
 let webRot = 0, ringRot = 0, ringVel = 0, OSTEP = 0.0038;
 const GS = 4; // glow buffer downscale (4x + 8x pyramid replaces expensive full-res blur)
+const lineRenderer = window.__haloLines;
+let gpuLines = null, beamScale = 1;
+function compositeLines(ctx) {
+  gpuLines.flushTo(ctx, ctx.canvas.width, ctx.canvas.height, cam, DPR, W, H, cx, cy, RO, 1, ROT, ctx !== S_MAIN);
+}
 const FS = 0.5; let farC;
 let ROT = false, SW = 0, SH = 0;   // portrait phones: scene is drawn rotated -90°
 function setXf(ctx, d, z, tx, ty) {
@@ -384,13 +390,16 @@ function mixRgb(a, b, t) {
     Math.round(a[2] + (b[2] - a[2]) * t)
   ];
 }
+function packedLineColor(r, g, b) {
+  return -1 - ((r << 16) | (g << 8) | b);
+}
 function buildPaletteFromRgb(rgb) {
   const WHT = [255, 255, 255], BLK = [0, 0, 0];
   const core = mixRgb(rgb, WHT, 0.72);
   const core2 = mixRgb(rgb, WHT, 0.56);
   const mid = mixRgb(rgb, WHT, 0.28);
   const mid2 = mixRgb(rgb, WHT, 0.16);
-  const out = rgb;
+  const out = rgb, rim = mixRgb(rgb, WHT, 0.58);
   const deep = mixRgb(rgb, BLK, 0.22);
   const fade = mixRgb(rgb, BLK, 0.36);
   const c = (arr, a) => `rgba(${arr[0]},${arr[1]},${arr[2]},${a})`;
@@ -405,7 +414,8 @@ function buildPaletteFromRgb(rgb) {
     atmos0: csv(mid2),
     atmos1: csv(deep),
     comet: csv(mixRgb(rgb, WHT, 0.42)),
-    rim: csv(mixRgb(rgb, WHT, 0.58))
+    rim: csv(rim),
+    rimStyle: packedLineColor(...rim)
   };
 }
 const halo = {
@@ -643,6 +653,7 @@ function resizeStage() {
   ROT = r.height > r.width * 1.05; SW = r.width; SH = r.height;
   W = ROT ? r.height : r.width; H = ROT ? r.width : r.height;
   stage.width = SW * DPR; stage.height = SH * DPR;
+  lineRenderer?.resize(stage.width, stage.height);
   cx = W * (ROT ? -0.1 : 0.07); cy = H * 0.5;
   R = Math.max(H * 0.78, W * 0.30);
   RO = R + Math.max(90, Math.min(240, H * 0.3, W * 0.13)) * C.ringWidth;
@@ -818,27 +829,25 @@ function buildOuter() {
   for (let i = 0; i < 14; i++) spawnHaze(true);
   initFlyers();
 }
+const defaultGradients = {
+  s0: [[0, 'rgba(248,248,255,1)'], [0.35, 'rgba(228,226,242,.8)'], [1, 'rgba(190,190,214,.3)']],
+  s1: [[0, 'rgba(240,236,255,1)'], [0.3, 'rgba(196,182,244,.82)'], [1, 'rgba(160,140,228,.3)']],
+  s2: [[0, 'rgba(225,245,242,1)'], [0.3, 'rgba(176,214,210,.8)'], [1, 'rgba(140,180,186,.3)']],
+  h0: [[0, 'rgba(205,190,255,.95)'], [0.25, 'rgba(180,165,240,.7)'], [0.7, 'rgba(150,135,215,.25)'], [1, 'rgba(120,110,190,0)']],
+  h1: [[0, 'rgba(250,250,255,1)'], [0.2, 'rgba(225,225,240,.65)'], [0.65, 'rgba(200,200,225,.2)'], [1, 'rgba(180,180,210,0)']],
+  h2: [[0, 'rgba(200,230,228,.9)'], [0.25, 'rgba(170,205,210,.6)'], [0.7, 'rgba(140,170,185,.2)'], [1, 'rgba(120,150,170,0)']],
+};
 function buildOuterGradients() {
-  GR = {};
-  const mkG = (stops, r1) => { const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, r1); stops.forEach(s => g.addColorStop(s[0], s[1])); return g; };
   const pal = activeHaloPalette();
   halo.paletteKey = pal ? pal._key : 'default';
-  if (pal) {
-    GR.s0 = mkG(pal.s0, RMAX * 0.95);
-    GR.s1 = mkG(pal.s1, RMAX * 0.95);
-    GR.s2 = mkG(pal.s2, RMAX * 0.95);
-    GR.h0 = mkG(pal.h0, RMAX);
-    GR.h1 = mkG(pal.h1, RMAX);
-    GR.h2 = mkG(pal.h2, RMAX);
-    return;
-  }
-  GR.s0 = mkG([[0, 'rgba(248,248,255,1)'], [0.35, 'rgba(228,226,242,.8)'], [1, 'rgba(190,190,214,.3)']], RMAX * 0.95);
-  GR.s2 = mkG([[0, 'rgba(225,245,242,1)'], [0.3, 'rgba(176,214,210,.8)'], [1, 'rgba(140,180,186,.3)']], RMAX * 0.95);
-  GR.s1 = mkG([[0, 'rgba(240,236,255,1)'], [0.3, 'rgba(196,182,244,.82)'], [1, 'rgba(160,140,228,.3)']], RMAX * 0.95);
-  // haze tints: lavender / pale white / grey-teal
-  GR.h0 = mkG([[0, 'rgba(205,190,255,.95)'], [0.25, 'rgba(180,165,240,.7)'], [0.7, 'rgba(150,135,215,.25)'], [1, 'rgba(120,110,190,0)']], RMAX);
-  GR.h1 = mkG([[0, 'rgba(250,250,255,1)'], [0.2, 'rgba(225,225,240,.65)'], [0.65, 'rgba(200,200,225,.2)'], [1, 'rgba(180,180,210,0)']], RMAX);
-  GR.h2 = mkG([[0, 'rgba(200,230,228,.9)'], [0.25, 'rgba(170,205,210,.6)'], [0.7, 'rgba(140,170,185,.2)'], [1, 'rgba(120,150,170,0)']], RMAX);
+  const { s0, s1, s2, h0, h1, h2 } = pal || defaultGradients;
+  const rows = [s0, s1, s2, h0, h1, h2];
+  rows.forEach((stops, row) => {
+    const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, row < 3 ? RMAX * 0.95 : RMAX);
+    for (const [offset, color] of stops) g.addColorStop(offset, color);
+    GR[(row < 3 ? 's' : 'h') + row % 3] = g;
+  });
+  lineRenderer?.setGradients(rows);
 }
 function spawnHaze(init) {
   const k = rnd();
@@ -924,6 +933,7 @@ function addBeam(bin, x, y, x1, y1, alpha, width) {
   bin.coverage += alpha * width;
 }
 function flushBeams() {
+  if (gpuLines) return;
   for (let i = 0; i < beamBins.length; i++) {
     const bin = beamBins[i], xy = bin.xy;
     if (!xy.length) continue;
@@ -960,12 +970,18 @@ function drawStrands(Lr, collect) {
       const pr = w.prof[k];
       const l = L * pr * (0.5 + 0.5 * Math.sqrt(edge)) * (0.92 + 0.08 * Math.sin(T * w.pf[k] + w.pp[k]));
       const solid = l * (Lr.solidK + 0.3 * pr * (1 - Lr.solidK));
-      const da = alpha * EDGE_A[b], coverage = da * w.lwK * Lr.lw;
-      const level = coverage < 0.12 ? 0 : coverage < 0.34 ? 1 : coverage < 0.75 ? 2 : 3;
+      const da = alpha * EDGE_A[b];
       const x = cx + ca * r0, y = cy + sa * r0;
       const x1 = cx + ca * (r0 + solid), y1 = cy + sa * (r0 + solid);
-      addBeam(beamBins[level * 3 + w.tint], x, y, x1, y1, da, lwW);
-      if (b === 2 && glow > 0) addBeam(beamBins[12 + w.tint], x, y, x1, y1, glow, lwW * 2.5);
+      if (gpuLines) {
+        gpuLines.add(x, y, x1, y1, lwW, da * beamScale, w.tint, RMAX * 0.95);
+        if (b === 2 && glow > 0) gpuLines.add(x, y, x1, y1, lwW * 2.5, glow * beamScale, w.tint, RMAX * 0.95);
+      } else {
+        const coverage = da * w.lwK * Lr.lw;
+        const level = coverage < 0.12 ? 0 : coverage < 0.34 ? 1 : coverage < 0.75 ? 2 : 3;
+        addBeam(beamBins[level * 3 + w.tint], x, y, x1, y1, da, lwW);
+        if (b === 2 && glow > 0) addBeam(beamBins[12 + w.tint], x, y, x1, y1, glow, lwW * 2.5);
+      }
       if (!collect) continue;
       const tail = l - solid;
       if (tail > 6) for (let d = 0; d < 2; d++) {
@@ -990,8 +1006,14 @@ function addBundle(h, length, level, alpha, flare, tint) {
     const r1 = r0 + length * (lo + (1 - lo) * hash(k + h.seed));
     const ca = Math.cos(a), sa = Math.sin(a);
     const x = cx + ca * r0, y = cy + sa * r0, x1 = cx + ca * r1, y1 = cy + sa * r1;
-    addBeam(fine, x, y, x1, y1, fineAlpha, flare ? 0.8 : 0.55);
-    addBeam(glow, x, y, x1, y1, glowAlpha, flare ? 2.6 : 2.2);
+    if (gpuLines) {
+      // The original haze and flare bundles use the strand tint mapping.
+      gpuLines.add(x, y, x1, y1, flare ? 2.6 : 2.2, glowAlpha * beamScale, tint, RMAX * 0.95);
+      gpuLines.add(x, y, x1, y1, flare ? 0.8 : 0.55, fineAlpha * beamScale, tint, RMAX * 0.95);
+    } else {
+      addBeam(fine, x, y, x1, y1, fineAlpha, flare ? 0.8 : 0.55);
+      addBeam(glow, x, y, x1, y1, glowAlpha, flare ? 2.6 : 2.2);
+    }
   }
 }
 /* ---- fly-out streaks: shoot outward and never retract, interleaved with the beams ----
@@ -1045,6 +1067,11 @@ function drawFlyers(bursts) {
     if (r1 <= r0) continue;
     const ca = Math.cos(a), sa = Math.sin(a), thick = f.lw > 1.15;
     const alpha = Math.min(1, FLY_A[f.lv] * bright);
+    if (gpuLines) {
+      gpuLines.add(cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1,
+        (thick ? 1.5 : 0.8) * C.flyerWidth, alpha * beamScale, f.tint, RMAX * 0.95);
+      continue;
+    }
     const level = (thick ? 2 : 1) * alpha;
     const bin = beamBins[(level < 0.65 ? 0 : level < 1.4 ? 3 : 6) + f.tint];
     addBeam(bin, cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1, alpha, (thick ? 1.5 : 0.8) * C.flyerWidth);
@@ -1070,19 +1097,24 @@ function drawOuterFar() {
 function drawOuterNear() {
   const r0 = RO + 3;
   const col = { dash: [], tip: [] };
+  const white = packedLineColor(255, 255, 255);
   drawStrands(strandLayers[2], col);
   drawStrands(strandLayers[4], col);   // wave / rebound layer
   drawStrands(strandLayers[3], null);   // near thick strokes
   flushBeams();
   S.strokeStyle = '#fff'; S.lineWidth = 1.05;
   for (const lv of [0.35, 0.65, 1]) {
-    S.globalAlpha = Math.min(1, lv * C.dashBright); S.beginPath();
+    const dashAlpha = Math.min(1, lv * C.dashBright);
+    if (!gpuLines) { S.globalAlpha = dashAlpha; S.beginPath(); }
     const dp = col.dash;
     for (let i = 0; i < dp.length; i += 5) {
       const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
-      S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2])); S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
+      const x = cx + dp[i] * (r0 + dp[i + 2]), y = cy + dp[i + 1] * (r0 + dp[i + 2]);
+      const x1 = cx + dp[i] * (r0 + dp[i + 3]), y1 = cy + dp[i + 1] * (r0 + dp[i + 3]);
+      if (gpuLines) gpuLines.add(x, y, x1, y1, 1.05, dashAlpha, white, 0);
+      else { S.moveTo(x, y); S.lineTo(x1, y1); }
     }
-    S.stroke();
+    if (!gpuLines) S.stroke();
   }
   S.fillStyle = '#fff';
   for (let i = 0; i < col.tip.length; i += 4) {
@@ -1470,6 +1502,17 @@ function drawRing(dt) {
   const minRimStep = 2.2 / Math.max(200, R);
   const rimStep = Math.max(minRimStep, (0.24 / Math.max(0.3, C.rimDensity)) * Math.PI / 180);
   S.beginPath();
+  const glowStyle = pal ? pal.rimStyle : packedLineColor(232, 235, 242);
+  const coreStyle = pal ? pal.rimStyle : packedLineColor(240, 242, 248);
+  const glowAlpha = Math.min(1, 0.06 * C.rimBright * rimBoost);
+  const coreAlpha = Math.min(1, 0.85 * C.rimBright * rimBoost);
+  const glowWidth = (1.4 + 1.6 * C.rimBright) * breath;
+  function rimSegment(ca, sa, start, end) {
+    const x = cx + ca * start * breath, y = cy + sa * start * breath;
+    const x1 = cx + ca * end * breath, y1 = cy + sa * end * breath;
+    gpuLines.add(x, y, x1, y1, glowWidth, glowAlpha, glowStyle, 0);
+    gpuLines.add(x, y, x1, y1, 0.85 * breath, coreAlpha, coreStyle, 0);
+  }
   tick(rimStep, (ca, sa, n, a) => {
     const major = n % 6 === 0;
     const hi = hash(n), ho = hash(n + 77);
@@ -1485,12 +1528,32 @@ function drawRing(dt) {
       li += (dynI - baseI) * A.activity;
       lo += (dynO - baseO) * A.activity;
     }
-    S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
-    S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
+    if (gpuLines) {
+      rimSegment(ca, sa, R + 1.5, R + 1.5 + li);
+      rimSegment(ca, sa, RO - 1.5, RO - 1.5 - lo);
+    } else {
+      S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
+      S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
+    }
   });
-  S.globalCompositeOperation = 'lighter';
-  S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.065 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.8 * C.rimBright; S.stroke();
-  S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; S.stroke();
+  if (gpuLines) {
+    // The rulers sit outside the card band, so they share the tick pass.
+    const rulerStyle = packedLineColor(230, 233, 240);
+    const ruler = (ca, sa, start, end) => {
+      gpuLines.add(cx + ca * start * breath, cy + sa * start * breath,
+        cx + ca * end * breath, cy + sa * end * breath, 0.6 * breath, 0.5, rulerStyle, 0);
+    };
+    tick(Math.PI / 180, (ca, sa) => ruler(ca, sa, R - 2, R - 5));
+    tick(0.25 * Math.PI / 180, (ca, sa, n) => {
+      const m = ((n % 20) + 20) % 20;
+      ruler(ca, sa, RO + 2, RO + 2 + (m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5));
+    });
+    compositeLines(S_MAIN);
+  } else {
+    S.globalCompositeOperation = 'lighter';
+    S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.065 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.8 * C.rimBright; S.stroke();
+    S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; S.stroke();
+  }
   const effScale = cam.z * DPR;
   let regen = halo.active ? 2 : 1;
   let slotBudget = 2;
@@ -1521,13 +1584,15 @@ function drawRing(dt) {
   arc(R, 1.5, 1); arc(R + RB + 3, 0.6, 0.6); arc(RO - RB - 3, 0.6, 0.55);
   S.globalCompositeOperation = 'lighter'; arc(RO, 3.5, 0.1); S.globalCompositeOperation = 'source-over';
   arc(RO, 1.3, 0.95);
-  S.beginPath();
-  tick(1 * Math.PI / 180, (ca, sa) => { S.moveTo(ca * (R - 2), sa * (R - 2)); S.lineTo(ca * (R - 5), sa * (R - 5)); });
-  tick(0.25 * Math.PI / 180, (ca, sa, n) => {
-    const m = ((n % 20) + 20) % 20, L = m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5;
-    S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
-  });
-  S.strokeStyle = 'rgba(230,233,240,.5)'; S.lineWidth = 0.6; S.stroke();
+  if (!gpuLines) {
+    S.beginPath();
+    tick(1 * Math.PI / 180, (ca, sa) => { S.moveTo(ca * (R - 2), sa * (R - 2)); S.lineTo(ca * (R - 5), sa * (R - 5)); });
+    tick(0.25 * Math.PI / 180, (ca, sa, n) => {
+      const m = ((n % 20) + 20) % 20, L = m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5;
+      S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
+    });
+    S.strokeStyle = 'rgba(230,233,240,.5)'; S.lineWidth = 0.6; S.stroke();
+  }
   S.restore();
 }
 
@@ -1639,15 +1704,29 @@ function drawStage(dt, elapsed) {
   // outer wedges
   S.globalCompositeOperation = 'lighter';
   S.drawImage(laneC, -lanePad, -lanePad, W + lanePad * 2, H + lanePad * 2);
-  // far outer layers → half-res buffer (skip completely when depthDim is 0)
+  gpuLines = lineRenderer?.supported ? lineRenderer : null;
   if (C.depthDim > 0.01) {
-    const F = farC.x;
-    F.setTransform(1, 0, 0, 1, 0, 0); F.globalAlpha = 1; F.globalCompositeOperation = 'source-over'; F.clearRect(0, 0, farC.width, farC.height);
-    camT(F, FS); F.globalCompositeOperation = 'lighter';
-    S = F; drawOuterFar(); S = S_MAIN;
-    S.save(); setXf(S, DPR, 1, 0, 0); S.globalCompositeOperation = 'lighter';
-    S.globalAlpha = Math.min(1, C.depthDim); S.drawImage(farC, 0, 0, W, H);
-    S.restore();
+    const blur = HAS_FILTER && C.depthBlur > 0.01;
+    if (gpuLines && !blur) {
+      // Additive far and near lines can share one upload and composite.
+      beamScale = Math.min(1, C.depthDim);
+      drawOuterFar();
+      beamScale = 1;
+    } else {
+      const F = farC.x;
+      F.setTransform(1, 0, 0, 1, 0, 0); F.clearRect(0, 0, farC.width, farC.height);
+      if (gpuLines) {
+        drawOuterFar();
+        compositeLines(F);
+      } else {
+        camT(F, FS); F.globalCompositeOperation = 'lighter';
+        S = F; drawOuterFar(); S = S_MAIN;
+      }
+      S.save(); setXf(S, DPR, 1, 0, 0);
+      if (blur) S.filter = `blur(${C.depthBlur}px)`;
+      S.globalAlpha = Math.min(1, C.depthDim); S.drawImage(farC, 0, 0, W, H);
+      S.restore();
+    }
   }
   // atmosphere: faint scattered light just beyond the ring
   if (C.atmos > 0) {
@@ -1660,6 +1739,7 @@ function drawStage(dt, elapsed) {
     S.globalAlpha = 1; S.fillStyle = ag; S.beginPath(); S.arc(cx, cy, RMAX, 0, TAU); S.arc(cx, cy, RO, 0, TAU, true); S.fill('evenodd');
   }
   drawOuterNear();
+  if (gpuLines) compositeLines(S_MAIN);
 
   drawRing(dt);
 
