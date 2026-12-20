@@ -1,4 +1,4 @@
-/* HALOFLUX — shared audio analysis and outer-rim spectrum */
+/* HALOFLUX — shared audio analysis and interior rim spectrum */
 (function () {
   'use strict';
   const clamp = x => Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0;
@@ -12,9 +12,9 @@
   const s = {
     enabled: true, sensitivity: 1, spectrum: true, style: 'balanced',
     active: false, activity: 0, bass: 0, mid: 0, high: 0, energy: 0,
-    beat: false, beatStrength: 0, beatPulse: 0, bins: bands(), peaks: bands(), source: 'none'
+    beat: false, beatStrength: 0, beatPulse: 0, bins: bands(), binsL: bands(), binsR: bands(), source: 'none'
   };
-  const raw = bands(), stereo = bands(), previous = bands(), hold = bands(), velocity = bands();
+  const raw = bands(), left = bands(), right = bands(), previous = bands();
   let wallpaperTTL = 0, peak = .05, baseline = 0, cooldown = 0;
   let bgm, capture, request = 0;
   const listeners = new Set();
@@ -33,7 +33,10 @@
 
   function ingestWallpaperAudio(arr) {
     if (window.__wpPaused || !arr || arr.length < 128) return;
-    for (let i = 0; i < 64; i++) stereo[i] = (clamp(arr[i]) + clamp(arr[i + 64])) * .5;
+    for (let i = 0; i < 64; i++) {
+      left[i] = clamp(arr[i]);
+      right[i] = clamp(arr[i + 64]);
+    }
     wallpaperTTL = .18; // Expire stale samples when callbacks cease.
   }
 
@@ -120,8 +123,9 @@
     s.source = mode;
     if (!s.enabled || mode === 'none') raw.fill(0);
     else if (capture) capture.read();
-    else if (mode === 'wallpaper') raw.set(stereo);
-    else bgm.read();
+    else if (mode === 'wallpaper') {
+      for (let i = 0; i < 64; i++) raw[i] = (left[i] + right[i]) * .5;
+    } else bgm.read();
 
     let loudest = 0;
     for (let i = 0; i < 64; i++) loudest = Math.max(loudest, raw[i]);
@@ -130,23 +134,20 @@
     s.activity = !s.enabled ? 0 : s.active ? 1 - (1 - s.activity) * Math.exp(-dt / .12) : Math.max(0, s.activity - dt / 2);
     const attack = 1 - Math.exp(-dt / .038), release = 1 - Math.exp(-dt / .19);
     const gain = 1.4 * s.sensitivity / peak;
+    const stereo = s.enabled && mode === 'wallpaper';
+    const level = x => Math.tanh(Math.max(0, x - .015) * gain);
+    const smooth = (b, x) => b + (x - b) * (x > b ? attack : release);
     let bass = 0, mid = 0, high = 0, flux = 0;
     for (let i = 0; i < 64; i++) {
-      const value = Math.tanh(Math.max(0, raw[i] - .015) * gain);
+      const value = level(raw[i]);
       if (i < 16) flux += Math.max(0, value - previous[i]) ** 2;
       previous[i] = value;
-      const b = s.bins[i] += (value - s.bins[i]) * (value > s.bins[i] ? attack : release);
+      const b = s.bins[i] = smooth(s.bins[i], value);
+      s.binsL[i] = smooth(s.binsL[i], stereo ? level(left[i]) : value);
+      s.binsR[i] = smooth(s.binsR[i], stereo ? level(right[i]) : value);
       if (i < 16) bass += b * b;
       else if (i < 44) mid += b * b;
       else high += b * b;
-      if (b >= s.peaks[i]) {
-        s.peaks[i] = b;
-        hold[i] = .11;
-        velocity[i] = 0;
-      } else if ((hold[i] -= dt) <= 0) {
-        velocity[i] += dt * 5;
-        s.peaks[i] = Math.max(b, s.peaks[i] - velocity[i] * dt);
-      }
     }
     s.bass = Math.sqrt(bass / 16);
     s.mid = Math.sqrt(mid / 28);
@@ -164,26 +165,14 @@
     return s;
   }
 
-  // Pair adjacent bins for each half of the mirrored 64-tooth arc.
-  function drawSpectrum(S, G, radius, angle, rim, accent) {
-    const core = new Path2D(), tips = new Path2D();
-    const scale = Math.min(52, radius * .06) * profile.impact;
-    const start = radius + 12;
-    for (let i = 0; i < 64; i++) {
-      const a = (2 * i / 63 - 1) * angle * .92;
-      const x = Math.cos(a), y = Math.sin(a), k = Math.abs(i * 2 - 63) - 1;
-      const end = start + 2 + scale * Math.max(s.bins[k], s.bins[k + 1]);
-      const tip = start + 5 + scale * Math.max(s.peaks[k], s.peaks[k + 1]);
-      core.moveTo(start * x, start * y); core.lineTo(end * x, end * y);
-      tips.moveTo(tip * x, tip * y); tips.lineTo((tip + 2) * x, (tip + 2) * y);
-    }
-    G.globalAlpha = s.activity * .36; G.strokeStyle = accent; G.lineWidth = 5; G.stroke(core);
-    S.globalAlpha = s.activity * .85; S.strokeStyle = rim; S.lineWidth = 1.35; S.stroke(core);
-    S.strokeStyle = accent; S.lineWidth = 2; S.stroke(tips);
+  function sampleRim(u, side) {
+    const bins = side === 0 ? s.binsL : s.binsR;
+    const pos = clamp(u) * 63, i = Math.floor(pos);
+    return bins[i] + (bins[Math.min(i + 1, 63)] - bins[i]) * (pos - i);
   }
 
   window.__haloAudio = {
-    configure, ingestWallpaperAudio, attachAudioElement, update, drawSpectrum,
+    configure, ingestWallpaperAudio, attachAudioElement, update, sampleRim,
     startSystemAudio: () => start('system'), startMic: () => start('mic'), stopCapture,
     getState: () => s, getMode, getImpact: () => s.activity * profile.impact,
     onStatusChange(cb) { listeners.add(cb); return () => listeners.delete(cb); }

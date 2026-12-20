@@ -34,7 +34,7 @@ function initAudioUI(panel, config, setParam, mobile) {
   section.open = true;
   section.innerHTML = `<summary>音乐律动</summary>
     <div class="crow"><label><input id="audioReact" type="checkbox">音频律动响应</label>
-      <label><input id="audioSpectrum" type="checkbox">巨环外缘频谱齿</label></div>
+      <label><input id="audioSpectrum" type="checkbox">环内刻度频谱律动</label></div>
     <div class="crow"><label for="audioSens">律动灵敏度</label><input id="audioSens" type="range" min="0.2" max="2.5" step="0.05"><output for="audioSens"></output></div>
     <div class="crow"><label for="audioStyle">律动风格</label><select id="audioStyle">
       <option value="balanced">均衡精密</option><option value="punchy">重低音冲击</option><option value="gentle">轻柔护眼</option></select></div>

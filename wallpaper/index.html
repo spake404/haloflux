@@ -464,14 +464,25 @@ function refreshLiveSlots(count, flashAmt) {
 
 /* ---------- rhythm: an uneven beat clock drives everything ---------- */
 const PATTERN = [0.5, 0.25, 0.25, 0.5, 0.5, 0.75, 0.25, 0.25, 0.25, 1.0];
-let beatT = 0.4, beatI = 0, sinceBeat = 9, beatN = 0, env = 0;
+let outerBeatT = 0.4, outerBeatN = 0, outerSinceBeat = 9, outerEnv = 0;
+let sinceBeat = 9, beatN = 0, env = 0;
 let A = window.__haloAudio.getState(), audioDrive = 0, audioLight = 1, melodyTime = 0;
 function updateBeat(dt) {
+  // The outer scene always follows the native clock, even during music.
+  outerSinceBeat += dt;
+  outerBeatT -= dt;
+  const nativeBeat = outerBeatT <= 0;
+  if (nativeBeat) {
+    const effTempo = Math.max(.15, C.tempo * haloTempoMult());
+    outerBeatT += PATTERN[outerBeatN++ % PATTERN.length] * .92 / effTempo;
+    outerSinceBeat = 0;
+    onOuterNativeBeat();
+  }
+  outerEnv = Math.exp(-outerSinceBeat * 4.5);
   sinceBeat += dt;
   audioDrive = window.__haloAudio.getImpact();
   audioLight = 1 + audioDrive * (.32 * A.bass + .22 * A.high);
   if (A.activity > .05 || A.beat) {
-    beatT = .04;
     melodyTime += dt;
     if (A.beat || (A.active && melodyTime > 1.8)) {
       sinceBeat = melodyTime = 0;
@@ -480,12 +491,17 @@ function updateBeat(dt) {
     }
   } else {
     melodyTime = 0;
-    beatT -= dt;
-    const effTempo = Math.max(.15, C.tempo * haloTempoMult());
-    if (beatT <= 0) { beatT += PATTERN[beatI++ % PATTERN.length] * .92 / effTempo; sinceBeat = 0; beatN++; onBeat(); }
+    if (nativeBeat) { sinceBeat = 0; beatN++; onBeat(); }
   }
   const breath = Math.exp(-sinceBeat * 4.5);
   env = Math.min(1, breath * (1 - A.activity) + audioDrive * (.35 * A.bass + .2 * A.energy + .65 * A.beatPulse));
+}
+function onOuterNativeBeat() {
+  // outer: travelling wave + random wedge hits
+  const dir = rnd() < 0.5 ? 1 : -1, big = outerBeatN % 8 === 0;
+  pulses.push({ c: dir > 0 ? -thS - 0.15 : thS + 0.15, v: dir * rr(0.7, 1.6) * (big ? 0.7 : 1), w: big ? rr(0.25, 0.4) : rr(0.05, 0.16), amp: big ? 1 : rr(0.45, 0.9), life: rr(1.2, 2.0), L: 0 });
+  pulses.forEach(p => p.L || (p.L = p.life));
+  onBeatOuter();
 }
 function onBeat(strength = 1) {
   const kick = Math.min(1.3, strength * (1 - A.activity + audioDrive));
@@ -497,11 +513,6 @@ function onBeat(strength = 1) {
   // web layers shimmer
   layerEnv[(rnd() * 3) | 0] = kick;
   if (beatN % 4 === 0) layerEnv = layerEnv.map(() => kick * rr(0.6, 1));
-  // outer: travelling wave + random wedge hits
-  const dir = rnd() < 0.5 ? 1 : -1, big = beatN % 8 === 0;
-  pulses.push({ c: dir > 0 ? -thS - 0.15 : thS + 0.15, v: dir * rr(0.7, 1.6) * (big ? 0.7 : 1), w: big ? rr(0.25, 0.4) : rr(0.05, 0.16), amp: kick * (big ? 1 : rr(0.45, 0.9)), life: rr(1.2, 2.0), L: 0 });
-  pulses.forEach(p => p.L || (p.L = p.life));
-  onBeatOuter();
   // ring cards (when Magpie is live, slots refresh incrementally on real requests)
   if (!halo.active) {
     for (let i = 0; i < Math.round(6 * C.dataFlicker); i++) pick(slots).c = null;
@@ -805,7 +816,7 @@ function updateOuter(dt) {
     for (const w of Lr.wedges) {
       const am = normA((w.i0 + w.n / 2) * Lr.step + rot);
       w.vis = Math.abs(am) < thS + 0.2;
-      w.flow += dt * w.dsp * (0.45 + 2.2 * env);
+      w.flow += dt * w.dsp * (0.45 + 2.2 * outerEnv);
       if (!w.vis) { w.len *= 0.98; continue; }
       let p = 0;
       for (const pl of pulses) { const f = Math.min(1, pl.life / 0.5) * Math.min(1, (pl.L - pl.life) / 0.15 + 0.3); p += pl.amp * f * Math.exp(-(((am - pl.c) / pl.w) ** 2)); }
@@ -838,7 +849,7 @@ function onBeatOuter() {
   onBeatFlyers();
   for (let i = 0; i < 2 + (rnd() * 5 | 0); i++) { const w = pick(wedges); w.kick = rr(0.4, 1); if (rnd() < 0.5) w.prof = makeProfile(w.n); }
   for (let i = 0; i < 2; i++) { const w = pick(wedges); w.lum = rnd() < 0.4 ? rr(0.8, 1) : rr(0.25, 0.6); }
-  const nh = beatN % 4 === 0 ? 5 + (rnd() * 4 | 0) : 1 + (rnd() * 3 | 0);
+  const nh = outerBeatN % 4 === 0 ? 5 + (rnd() * 4 | 0) : 1 + (rnd() * 3 | 0);
   for (let i = 0; i < Math.round(nh * C.hazeCount / 8); i++) spawnHaze(false);
   const nf = Math.round((1 + (rnd() * 4 | 0)) * C.flareRate);
   for (let i = 0; i < nf; i++) spawnFlare(hazes.length && rnd() < 0.6 ? pick(hazes).a : null);
@@ -924,7 +935,7 @@ function initFlyers() {
 }
 function updateFlyers(dt) {
   for (const b of flyBands) { b.life -= dt; if (b.life <= 0) Object.assign(b, newFlyBand()); }
-  const k = (0.7 + 0.9 * env) * C.flyerSpeed;
+  const k = (0.7 + 0.9 * outerEnv) * C.flyerSpeed;
   for (let i = flyers.length - 1; i >= 0; i--) {
     const f = flyers[i];
     f.r += f.sp * dt * k;
@@ -932,7 +943,7 @@ function updateFlyers(dt) {
   }
 }
 function onBeatFlyers() {
-  const n = Math.round((beatN % 4 === 0 ? 3 + (rnd() * 2 | 0) : 1 + (rnd() * 2 | 0)) * C.burstRate);
+  const n = Math.round((outerBeatN % 4 === 0 ? 3 + (rnd() * 2 | 0) : 1 + (rnd() * 2 | 0)) * C.burstRate);
   for (let i = 0; i < n; i++) setTimeout(spawnFlyBurst, i * rr(20, 120));
 }
 const FLY_A = [0.16, 0.36, 0.7];
@@ -1391,7 +1402,7 @@ function drawRing(dt) {
   // rulers & rim bands (all rotate with the ring)
   const tick = (step, fn) => {
     const n0 = Math.floor((-thV - 0.05 - ringRot) / step), n1 = Math.ceil((thV + 0.05 - ringRot) / step);
-    for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n); }
+    for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n, a); }
   };
   const RB = rimW();
   const pal = activeHaloPalette();
@@ -1400,11 +1411,24 @@ function drawRing(dt) {
   // inner + outer rim bands: Nyquist-safe angular step prevents moire beating while keeping technical ticks
   const minRimStep = 2.2 / Math.max(200, R);
   const rimStep = Math.max(minRimStep, (0.24 / Math.max(0.3, C.rimDensity)) * Math.PI / 180);
+  const spectrum = C.audioReact > 0 && C.audioSpectrum > 0 && A.activity > .01;
+  const maxTick = Math.min(band * .21, RB * 2.1);
   S.beginPath();
-  tick(rimStep, (ca, sa, n) => {
-    const m = ((n % 6) + 6) % 6;
-    const li = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n));
-    const lo = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n + 77));
+  tick(rimStep, (ca, sa, n, a) => {
+    const major = n % 6 === 0;
+    const hi = hash(n), ho = hash(n + 77);
+    const baseI = major ? RB : RB * (0.5 + 0.35 * hi);
+    const baseO = major ? RB : RB * (0.5 + 0.35 * ho);
+    let li = baseI, lo = baseO;
+    if (spectrum) {
+      const u = Math.min(1, Math.abs(a) / Math.max(.01, thV));
+      const vL = window.__haloAudio.sampleRim(u, 0), vR = window.__haloAudio.sampleRim(u, 1);
+      const floor = major ? .26 : .16;
+      const dynI = Math.min(maxTick, RB * (floor + 1.45 * audioDrive * vL * (.86 + .14 * hi)));
+      const dynO = Math.min(maxTick, RB * (floor + 1.45 * audioDrive * vR * (.86 + .14 * ho)));
+      li += (dynI - baseI) * A.activity;
+      lo += (dynO - baseO) * A.activity;
+    }
     S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
     S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
   });
@@ -1423,12 +1447,6 @@ function drawRing(dt) {
     S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
   });
   S.strokeStyle = 'rgba(230,233,240,.5)'; S.lineWidth = 0.6; S.stroke();
-  if (C.audioReact > 0 && C.audioSpectrum > 0 && A.activity > .01) {
-    const G = glowC.x;
-    G.save(); camT(G, 1 / GS); G.translate(cx, cy); G.scale(breath, breath);
-    window.__haloAudio.drawSpectrum(S, G, RO, thS, 'rgb(' + rimCol + ')', pal ? 'rgb(' + pal.comet + ')' : '#f0a6c6');
-    G.restore();
-  }
   S.restore();
 }
 
@@ -1552,7 +1570,7 @@ function drawStage(dt) {
     const a1 = pal ? pal.atmos1 : '150,145,210';
     const atmBrt = halo.active ? (0.85 + halo.outBright * 0.65) : 1;
     const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7);
-    ag.addColorStop(0, `rgba(${a0},${Math.min(1, 0.07 * C.atmos * atmBrt * audioLight)})`); ag.addColorStop(0.4, `rgba(${a1},${Math.min(1, 0.028 * C.atmos * atmBrt * audioLight)})`); ag.addColorStop(1, 'rgba(0,0,0,0)');
+    ag.addColorStop(0, `rgba(${a0},${Math.min(1, 0.07 * C.atmos * atmBrt)})`); ag.addColorStop(0.4, `rgba(${a1},${Math.min(1, 0.028 * C.atmos * atmBrt)})`); ag.addColorStop(1, 'rgba(0,0,0,0)');
     S.globalAlpha = 1; S.fillStyle = ag; S.beginPath(); S.arc(cx, cy, RMAX, 0, TAU); S.arc(cx, cy, RO, 0, TAU, true); S.fill('evenodd');
   }
   drawOuterNear();
@@ -1567,9 +1585,9 @@ function drawStage(dt) {
     GB.drawImage(glowC, 0, 0, glowBlurC.width, glowBlurC.height);
     S.setTransform(DPR, 0, 0, DPR, 0, 0);
     S.globalCompositeOperation = 'lighter';
-    S.globalAlpha = Math.min(1, 0.62 * C.glow * audioLight);
+    S.globalAlpha = Math.min(1, 0.62 * C.glow);
     S.drawImage(glowBlurC, 0, 0, W, H);
-    S.globalAlpha = Math.min(1, 0.45 * C.glow * audioLight);
+    S.globalAlpha = Math.min(1, 0.45 * C.glow);
     S.drawImage(glowC, 0, 0, glowC.width * GS, glowC.height * GS);
     S.globalAlpha = 1; S.globalCompositeOperation = 'source-over';
   }

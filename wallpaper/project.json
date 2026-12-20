@@ -266,7 +266,7 @@
 			"audio_spectrum": {
 				"index": 25,
 				"order": 125,
-				"text": "巨环外缘频谱齿",
+				"text": "环内刻度频谱律动",
 				"type": "bool",
 				"value": true,
 				"condition": "audio_react.value == true"
