@@ -22,6 +22,9 @@
     beamGlow: 2.6,
     camera: true,
     camZoom: 1,
+    camMode: 'auto',
+    camPan: 1,
+    camSmooth: 0.55,
     showui: true,
     scanlines: false,
     music: true,
@@ -59,6 +62,10 @@
   for (const key of ['audioReact', 'audioSpectrum']) {
     if (query.has(key)) P[key] = !['false', '0'].includes(query.get(key));
   }
+  if (query.get('camMode') === 'manual') P.camMode = 'manual';
+  for (const key of ['camPan', 'camSmooth']) {
+    if (query.has(key)) P[key] = num(Number(query.get(key)), DEFAULTS[key]);
+  }
   if (query.has('audioSens')) P.audioSens = num(Number(query.get('audioSens')), 1);
   if (query.has('audioStyle')) P.audioStyle = query.get('audioStyle');
   if (window.wallpaperRegisterAudioListener) {
@@ -87,6 +94,9 @@
     set('scan', P.scanlines ? 1 : 0);
     set('camera', P.camera ? 1 : 0);
     set('camZoom', P.camZoom);
+    set('camMode', P.camMode);
+    set('camPan', P.camPan);
+    set('camSmooth', P.camSmooth);
     applyAudioReactive();
   }
 
@@ -173,6 +183,9 @@
       if (props.ringspeed) { P.ringSpeed = num(props.ringspeed.value, DEFAULTS.ringSpeed); dirtyParams = true; }
       if (props.beamglow) { P.beamGlow = num(props.beamglow.value, DEFAULTS.beamGlow); dirtyParams = true; }
       if (props.camera) { P.camera = props.camera.value !== false; dirtyParams = true; }
+      if (props.cam_mode) { P.camMode = props.cam_mode.value === 'manual' ? 'manual' : 'auto'; dirtyParams = true; }
+      if (props.cam_pan) { P.camPan = num(props.cam_pan.value, DEFAULTS.camPan); dirtyParams = true; }
+      if (props.cam_smooth) { P.camSmooth = num(props.cam_smooth.value, DEFAULTS.camSmooth); dirtyParams = true; }
       if (props.camzoom) { P.camZoom = num(props.camzoom.value, DEFAULTS.camZoom); dirtyParams = true; }
       if (props.showui) { P.showui = props.showui.value !== false; dirtyUI = true; }
       if (props.scanlines) { P.scanlines = props.scanlines.value !== false; dirtyParams = true; dirtyUI = true; }
@@ -212,6 +225,7 @@
       if (dirtyMagpie) applyMagpie();
     },
     setPaused(p) {
+      if (window.__wpPaused && !p) window.__wpResumedAt = performance.now();
       window.__wpPaused = !!p;
       // 全屏游戏 / 其他程序遮挡时，音乐也一起停；恢复后再接着放
       const au = document.getElementById('bgmAudio');

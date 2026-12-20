@@ -208,6 +208,7 @@ header::-webkit-scrollbar{display:none}
   </section>
 </div>
 
+<script src="manual-camera.js"></script>
 <script src="audio-reactive.js"></script>
 <script src="audio-ui.js"></script>
 <script>
@@ -255,8 +256,10 @@ const easeO = t => 1 - Math.pow(1 - t, 3);
 // [key, label, min, max, step, group, rebuild]
 const PARAMS = [
   ['tempo', '整体节拍速度', 0.4, 2.5, 0.05, '全局'],
-  ['camera', '自动运镜 (0关 1开)', 0, 1, 1, '全局'],
-  ['camZoom', '运镜推近幅度', 0, 2, 0.05, '全局'],
+  ['camera', '运镜开关 (0关 1开)', 0, 1, 1, '全局'],
+  ['camZoom', '自动运镜推近幅度', 0, 2, 0.05, '全局'],
+  ['camPan', '手动平移幅度', 0.2, 2, 0.05, '手动运镜'],
+  ['camSmooth', '手动跟手平滑度', 0.2, 1, 0.05, '手动运镜'],
   ['glow', '柔光层强度', 0, 1.5, 0.05, '全局'],
   ['scan', '扫描线 (0关 1开)', 0, 1, 1, '全局'],
 
@@ -316,7 +319,7 @@ const PARAMS = [
 ];
 const BASE = {
   audioReact: 1, audioSens: 1, audioSpectrum: 1, audioStyle: 'balanced',
-  tempo: 1, camera: 1, camZoom: 1, glow: 1, scan: 0,
+  tempo: 1, camera: 1, camZoom: 1, camMode: 'auto', camPan: 1, camSmooth: 0.55, glow: 1, scan: 0,
   ringSpeed: 1, ringPause: 1, ringWidth: 1, rimBright: 1, rimWidth: 1, dataFlicker: 1,
   webBright: 1, webPulseBase: 0.15, webPulseAmp: 0.85, webSpin: 1,
   runnerCount: 336, runnerBright: 1, runnerWidth: 1, runnerSpeed: 1, runnerVariety: 1,
@@ -548,6 +551,12 @@ function onBeat(strength = 1) {
 
 /* ---------- camera: automatic push-in / pull-out shots ---------- */
 const cam = { x: 0, y: 0, z: 1 };
+const manualCam = window.__haloCam;
+function configureCamera() {
+  manualCam.configure({ enabled: C.camera, mode: C.camMode, pan: C.camPan, smooth: C.camSmooth }, cam);
+}
+configureCamera();
+let lanePad = 0, returnMargin = 0;
 let shots = [], shotI = 0, shotT = 0, camPhase = 'hold', camFrom = null;
 function buildShots() {
   const P = (a, r) => ({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
@@ -562,15 +571,25 @@ function buildShots() {
     { ...P(-0.12, RO + 40), z: 1.35, hold: 3.2 },
   ];
   shotI = 0; shotT = 0; camPhase = 'hold';
-  Object.assign(cam, shots[0]);
+  returnMargin = 0;
+  if (!manualCam.isManualActive() || !cam.x) Object.assign(cam, shots[0]);
 }
-function clampCam() {
+function clampCam(manualActive = false) {
   const hw = W / (2 * cam.z), hh = H / (2 * cam.z);
-  cam.x = Math.max(hw, Math.min(W - hw, cam.x));
-  cam.y = Math.max(hh, Math.min(H - hh, cam.y));
+  // Fade overscan with the return shot so an off-center 1x view never snaps.
+  const margin = (manualActive ? 1 : returnMargin) / Math.max(1, cam.z);
+  const mx = W * 0.16 * margin, my = H * 0.11 * margin;
+  cam.x = Math.max(hw - mx, Math.min(W - hw + mx, cam.x));
+  cam.y = Math.max(hh - my, Math.min(H - hh + my, cam.y));
 }
-function updateCam(dt) {
+function updateCam(dt, elapsed = dt) {
   if (!C.camera) { cam.x = W / 2; cam.y = H / 2; cam.z = 1; return; }
+  const state = manualCam.step(dt, cam, elapsed);
+  if (state === 'manual') { clampCam(true); return; }
+  if (state === 'return_to_auto') {
+    camPhase = 'move'; shotT = 0; camFrom = { ...cam }; returnMargin = 1;
+    return;
+  }
   const engage = halo.active ? halo.camEngage : 1;
   const effZoom = z => 1 + (zf(z) - 1) * (halo.active ? (0.1 + engage * 0.95) : 1);
   shotT += dt * (halo.active ? (0.35 + engage * 0.75) : 1);
@@ -589,6 +608,7 @@ function updateCam(dt) {
     if (shotT >= cur.hold) { camPhase = 'move'; shotT = 0; camFrom = { ...cam }; }
   } else {
     const dur = halo.active ? (2.2 + (1 - engage) * 1.4) : 2.2, e = easeIO(Math.min(1, shotT / dur));
+    if (returnMargin) returnMargin = 1 - e;
     const nz = effZoom(nxt.z);
     const lz = Math.log(Math.max(1, camFrom.z)) + (Math.log(Math.max(1, nz)) - Math.log(Math.max(1, camFrom.z))) * e;
     let z = Math.exp(lz);
@@ -623,9 +643,13 @@ function resizeStage() {
   cx = W * (ROT ? -0.1 : 0.07); cy = H * 0.5;
   R = Math.max(H * 0.78, W * 0.30);
   RO = R + Math.max(90, Math.min(240, H * 0.3, W * 0.13)) * C.ringWidth;
+  // Keep the ring reference reachable from both sides on narrow stages.
+  cx = Math.min(cx, W * 0.68 - (R + RO) / 2);
   RMAX = Math.hypot(W - cx, H / 2) + 60;
-  thV = Math.asin(Math.min(1, (H / 2 + 60) / R));
-  thS = Math.asin(Math.min(1, (H / 2 + 40) / RO));
+  manualCam.setGeometry({ W, H, cx, cy, R, RO, rotated: ROT });
+  const padY = Math.max(80, H * 0.16);
+  thV = Math.asin(Math.min(1, (H / 2 + padY) / R));
+  thS = Math.asin(Math.min(1, (H / 2 + padY * 0.85) / RO));
   buildWeb(); buildLanes(); buildCards(); buildOuter();
   trailC = mkd(2 * R + 4, 2 * R + 4, 1);
   farC = document.createElement('canvas'); farC.width = Math.max(1, Math.ceil(W * FS)); farC.height = Math.max(1, Math.ceil(H * FS)); farC.x = farC.getContext('2d');
@@ -825,8 +849,10 @@ function spawnFlare(a) {
   flares.push({ a: a == null ? rr(-thS, thS) * 0.95 - ringRot : a, w: rr(0.006, 0.04), len: rr(18, 110), age: 0, life: rr(0.2, 0.55), alpha: rr(0.6, 1) });
 }
 function buildLanes() {
-  laneC = mkd(W, H, DPR);
+  lanePad = Math.ceil(Math.max(W, H) * 0.18);
+  laneC = mkd(W + lanePad * 2, H + lanePad * 2, DPR);
   const x = laneC.x;
+  x.translate(lanePad, lanePad);
   for (let i = 0; i < 700; i++) {
     const a = rr(-thS, thS);
     x.strokeStyle = `rgba(210,205,235,${rr(0.01, 0.035)})`; x.lineWidth = rr(0.5, 1);
@@ -1479,11 +1505,11 @@ function drawRing(dt) {
 }
 
 /* ---------- frame ---------- */
-function drawStage(dt) {
+function drawStage(dt, elapsed) {
   updateHaloState(dt);
   A = window.__haloAudio.update(dt);
   updateMusicEQ(A);
-  updateBeat(dt); updateCam(dt); updateOuter(dt);
+  updateBeat(dt); updateCam(dt, elapsed); updateOuter(dt);
   if (rnd() < dt * C.cometTrickle * (halo.active ? (0.45 + halo.load * 0.9) : 1)) spawnComet();
   webRot += dt * (0.03 + env * 0.12 + audioDrive * A.mid * .08) * C.webSpin * (halo.active ? (0.45 + halo.load * 0.85) : 1);
   updateRing(dt);
@@ -1585,7 +1611,7 @@ function drawStage(dt) {
 
   // outer wedges
   S.globalCompositeOperation = 'lighter';
-  S.drawImage(laneC, 0, 0, W, H);
+  S.drawImage(laneC, -lanePad, -lanePad, W + lanePad * 2, H + lanePad * 2);
   // far outer layers → half-res buffer (skip completely when depthDim is 0)
   if (C.depthDim > 0.01) {
     const F = farC.x;
@@ -1893,8 +1919,9 @@ function drawIdx() {
    ========================================================= */
 let last = performance.now(), panelTick = 0;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
-  drawStage(dt);
+  const elapsed = Math.max(0, (now - last) / 1000);
+  const dt = Math.min(0.05, elapsed); last = now; T += dt;
+  drawStage(dt, elapsed);
   drawAdv(dt);
   if ((panelTick++ % 3) === 0) { drawDiff(); drawVal(); drawIdx(); agentsTick(dt * 3); }
   requestAnimationFrame(frame);
@@ -1942,6 +1969,7 @@ function applyRebuilds() {
 }
 function setParam(k, v, silent) {
   C[k] = v;
+  if (k === 'camera' || k === 'camMode' || k === 'camPan' || k === 'camSmooth') configureCamera();
   if (k.startsWith('audio')) window.__haloAudio.configure({
     enabled: C.audioReact, sensitivity: C.audioSens, spectrum: C.audioSpectrum, style: C.audioStyle
   });
@@ -1974,6 +2002,7 @@ css.textContent = `
 #cpanel button{background:#15171b;color:var(--text);border:1px solid var(--line2);font:inherit;padding:4px 8px;cursor:pointer}
 #cpanel button:hover{border-color:#cfd2d8;color:#fff}
 #cpanel button.on{background:#cfd2d8;color:#000;border-color:#cfd2d8}
+#cpanel select{background:#15171b;color:var(--text);font:inherit;max-width:100%;border:1px solid var(--line2);padding:4px}
 #cpanel .body{overflow:auto;flex:1;padding:4px 12px 12px}
 #cpanel details{border-bottom:1px solid var(--line);padding:6px 0}
 #cpanel summary{cursor:pointer;font-weight:800;letter-spacing:1.5px;color:var(--white);padding:4px 0;list-style:none}
@@ -2026,7 +2055,10 @@ panel.innerHTML = `
         <div class="crow"><label for="cMcGrok">Grok 光环颜色</label><div class="cctrl"><span class="chex" id="cMcHexGrok"></span><input type="color" id="cMcGrok" data-fam="grok"></div></div>
       </div>
     </details>
-    ${groups.map((g, gi) => `<details ${gi < 2 ? 'open' : ''}><summary>${g}</summary>${
+    ${groups.map((g, gi) => `<details ${gi < 2 ? 'open' : ''}><summary>${g}</summary>
+    ${g === '手动运镜' ? `<select id="camMode" aria-label="运镜模式">
+      <option value="auto">智能自动（滚轮接管，30秒回自动）</option><option value="manual">纯手动运镜</option>
+    </select><div class="crow"><button id="camReset" type="button">复位镜头</button><span>V 切换模式 · R 复位</span></div>` : ''}${
     PARAMS.filter(p => p[5] === g).map(p => `<div class="row" data-k="${p[0]}"><label title="${p[1]}">${p[1]}</label>
       <input type="range" min="${p[2]}" max="${p[3]}" step="${p[4]}"><input type="number" min="${p[2]}" max="${p[3]}" step="${p[4]}"></div>`).join('')
   }</details>`).join('')}</div>
@@ -2051,7 +2083,15 @@ function syncModelColorPanel() {
     if (hex) hex.textContent = val;
   });
 }
+const modeSelect = panel.querySelector('#camMode');
+modeSelect.onchange = () => setParam('camMode', modeSelect.value);
+panel.querySelector('#camReset').onclick = () => manualCam.reset(cam);
+manualCam.bind(stage, cam, {
+  touch: true,
+  toggleMode() { setParam('camMode', C.camMode === 'auto' ? 'manual' : 'auto'); syncPanel(); }
+});
 function syncPanel() {
+  modeSelect.value = C.camMode;
   syncAudioPanel();
   panel.querySelectorAll('.row').forEach(r => {
     const k = r.dataset.k, v = C[k];
