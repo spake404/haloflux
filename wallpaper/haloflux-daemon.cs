@@ -304,15 +304,20 @@ sealed class Telemetry
             seq, updatedAt, today, allTime, models, agents, modelMatrix, matrixHours, matrixRangeLabel, matrixNowIndex,
             trafficMinutes, recent, latest = recent.LastOrDefault(), rateHistory, minuteSeries };
     }
-    public string Response(bool health, double traffic, double matrix)
+    object clientPerf;
+    public string Response(bool health, double traffic, double matrix, object sample)
     {
-        lock (this) return json.Serialize(health ? new { ok = true, fileExists, seq } : Snapshot(traffic, matrix));
+        lock (this)
+        {
+            if (sample != null) clientPerf = sample;
+            return json.Serialize(health ? new { ok = true, fileExists, seq, clientPerf } : Snapshot(traffic, matrix));
+        }
     }
 }
 
 internal static class HaloFluxDaemon
 {
-    const int WH_MOUSE_LL = 14, WM_MOUSEWHEEL = 0x020A, VK_CONTROL = 0x11;
+    const int WH_MOUSE_LL = 14, WM_MOUSEMOVE = 0x0200, WM_MOUSEWHEEL = 0x020A, VK_CONTROL = 0x11;
     const uint GA_ROOT = 2, WM_QUIT = 0x0012;
     [StructLayout(LayoutKind.Sequential)]
     struct Point { public int X, Y; }
@@ -370,12 +375,44 @@ internal static class HaloFluxDaemon
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point pt, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+    // Framework 4.x lacks Environment.TickCount64.
+    [DllImport("kernel32.dll")] static extern long GetTickCount64();
+    [DllImport("kernel32.dll")] static extern IntPtr CreateWaitableTimerEx(IntPtr attr, string name, uint flags, uint access);
+    [DllImport("kernel32.dll")] static extern bool SetWaitableTimer(IntPtr timer, ref long due, int period, IntPtr callback, IntPtr arg, bool resume);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint timeout);
+
+    static volatile int latestMouseX, latestMouseY;
+    static long pointerStreamUntilTick;
+    // Keep the flag latched when nobody wants input. Only the first move
+    // after arming wakes the sender. No polling timer runs while stationary.
+    static int mouseMoved = 1;
+    static readonly AutoResetEvent PointerReady = new AutoResetEvent(false);
+
+    static void Takeover(Wheel wheel)
+    {
+        Interlocked.Exchange(ref pointerStreamUntilTick, GetTickCount64() + 31500);
+        Queue.TryAdd(wheel);
+    }
+
     static IntPtr OnMouse(int code, IntPtr message, IntPtr data)
     {
-        if (code >= 0 && message == (IntPtr)WM_MOUSEWHEEL && (GetAsyncKeyState(VK_CONTROL) & 0x8000) == 0)
+        if (code >= 0 && message == (IntPtr)WM_MOUSEMOVE)
+        {
+            latestMouseX = Marshal.ReadInt32(data, 0);
+            latestMouseY = Marshal.ReadInt32(data, 4);
+            if (Interlocked.Exchange(ref mouseMoved, 1) == 0) PointerReady.Set();
+        }
+        else if (code >= 0 && message == (IntPtr)WM_MOUSEWHEEL && (GetAsyncKeyState(VK_CONTROL) & 0x8000) == 0)
         {
             Mouse mouse = (Mouse)Marshal.PtrToStructure(data, typeof(Mouse));
-            if (IsDesktop(mouse.Pt)) Queue.TryAdd(new Wheel { dy = -unchecked((short)(mouse.MouseData >> 16)), x = mouse.Pt.X, y = mouse.Pt.Y });
+            if (IsDesktop(mouse.Pt)) Takeover(new Wheel { dy = -unchecked((short)(mouse.MouseData >> 16)), x = mouse.Pt.X, y = mouse.Pt.Y });
         }
         return CallNextHookEx(IntPtr.Zero, code, message, data);
     }
@@ -387,7 +424,72 @@ internal static class HaloFluxDaemon
 
     struct Wheel { public double dy; public int x, y; }
     static readonly Telemetry Stats = new Telemetry();
-    static readonly ConcurrentDictionary<TcpClient, Timer> Streams = new ConcurrentDictionary<TcpClient, Timer>();
+    sealed class Subscriber
+    {
+        public string Mode;
+        public Timer Ping;
+        public bool WantsPointer(long now)
+        {
+            return Mode == "manual" || (Mode == "hybrid" && now < Interlocked.Read(ref pointerStreamUntilTick));
+        }
+    }
+    static readonly ConcurrentDictionary<TcpClient, Subscriber> Streams = new ConcurrentDictionary<TcpClient, Subscriber>();
+    static volatile bool pointerArmed;
+    static readonly object InterestLock = new object();
+    static void RefreshInterest()
+    {
+        lock (InterestLock)
+        {
+            long now = GetTickCount64();
+            bool active = Streams.Any(entry => entry.Value.WantsPointer(now));
+            if (active == pointerArmed) return;
+            pointerArmed = active;
+            Interlocked.Exchange(ref mouseMoved, active ? 0 : 1);
+        }
+    }
+
+    static void StreamPointers()
+    {
+        // High-resolution one-shot deadlines avoid the 15.6 ms system
+        // timer quantum without changing timer resolution for other apps.
+        IntPtr timer = CreateWaitableTimerEx(IntPtr.Zero, null, 2, 0x00100002);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long next = 0;
+        var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+        while (PointerReady.WaitOne())
+        {
+            long due = clock.Elapsed.Ticks - next;
+            if (due < 0)
+            {
+                if (timer != IntPtr.Zero && SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false))
+                    WaitForSingleObject(timer, 100);
+                else Thread.Sleep((int)((-due + 9999) / 10000));
+            }
+            lock (InterestLock)
+            {
+                if (!pointerArmed || Interlocked.Exchange(ref mouseMoved, 0) == 0) continue;
+            }
+            long ticks = clock.Elapsed.Ticks;
+            next = (ticks - next > 80000 ? ticks : next) + 80000;
+            long now = GetTickCount64();
+            string frame = null;
+            foreach (var entry in Streams)
+            {
+                if (!entry.Value.WantsPointer(now)) continue;
+                if (frame == null)
+                {
+                    var pt = new Point { X = latestMouseX, Y = latestMouseY };
+                    if (!GetMonitorInfo(MonitorFromPoint(pt, 2), ref info)) break;
+                    Rect r = info.Monitor;
+                    double u = (pt.X - r.Left) / (double)Math.Max(1, r.Right - r.Left);
+                    double v = (pt.Y - r.Top) / (double)Math.Max(1, r.Bottom - r.Top);
+                    frame = string.Format(CultureInfo.InvariantCulture, "data: {{\"u\":{0:0.####},\"v\":{1:0.####}}}\n\n", u, v);
+                }
+                Send(entry.Key, frame);
+            }
+            if (frame == null) RefreshInterest();
+        }
+    }
     static readonly Regex Allowed = new Regex(@"^https?://(127\.0\.0\.1|localhost)(:[0-9]+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static void Write(TcpClient client, string text)
     {
@@ -396,8 +498,12 @@ internal static class HaloFluxDaemon
     }
     static void Drop(TcpClient client)
     {
-        Timer ping;
-        if (Streams.TryRemove(client, out ping)) ping.Dispose();
+        Subscriber subscriber;
+        if (Streams.TryRemove(client, out subscriber))
+        {
+            subscriber.Ping.Dispose();
+            RefreshInterest();
+        }
         client.Close();
     }
     static void Send(TcpClient client, string frame)
@@ -416,6 +522,7 @@ internal static class HaloFluxDaemon
         {
             string frame = "data: " + json.Serialize(wheel) + "\n\n";
             foreach (var entry in Streams) Send(entry.Key, frame);
+            RefreshInterest();
         }
     }
     static void Reply(TcpClient client, int status, string headers, string body = "")
@@ -471,18 +578,23 @@ internal static class HaloFluxDaemon
             !Regex.IsMatch(body, @"""dy""\s*:\s*-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\s*[,}]")) return 400;
         double dy = Telemetry.Number(value);
         if (dy == 0 || Math.Abs(dy) > 480) return 400;
-        Queue.TryAdd(new Wheel { dy = dy });
+        Takeover(new Wheel { dy = dy });
         return 204;
     }
-    static double Query(Uri target, string name)
+    static string QueryString(Uri target, string name)
     {
         foreach (string pair in target.Query.TrimStart('?').Split('&'))
         {
             string[] parts = pair.Split(new[] { '=' }, 2);
             if (WebUtility.UrlDecode(parts[0]) == name)
-                return parts.Length == 2 ? Telemetry.Number(WebUtility.UrlDecode(parts[1])) : 0;
+                return parts.Length == 2 ? WebUtility.UrlDecode(parts[1]) : null;
         }
-        return 0;
+        return null;
+    }
+    static double Query(Uri target, string name)
+    {
+        double n = Telemetry.Number(QueryString(target, name));
+        return double.IsInfinity(n) ? 0 : n;
     }
     static void Handle(object state)
     {
@@ -527,7 +639,11 @@ internal static class HaloFluxDaemon
             {
                 Write(client, "HTTP/1.1 200 OK\r\n" + headers + "Content-Type: text/event-stream\r\n" +
                     "Cache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n: connected\n\n");
-                Streams[client] = new Timer(_ => Send(client, ": ping\n\n"), null, 25000, 25000);
+                Streams[client] = new Subscriber {
+                    Mode = QueryString(target, "mode"),
+                    Ping = new Timer(_ => Send(client, ": ping\n\n"), null, 25000, 25000)
+                };
+                RefreshInterest();
                 streaming = true;
                 // SSE is one-way. Release the socket and heartbeat on disconnect.
                 client.GetStream().BeginRead(new byte[1], 0, 1, ar => {
@@ -542,7 +658,15 @@ internal static class HaloFluxDaemon
             if (method == "OPTIONS") Reply(client, 204, headers);
             else if (wheel && method == "POST") Reply(client, TestWheel(client, input, length, encoding), headers);
             else if (path == "/health" || path == "/api/magpie/stats")
-                Reply(client, 200, headers, Stats.Response(path == "/health", Query(target, "trafficMin"), Query(target, "matrixHours")));
+            {
+                object sample = null;
+                if (path == "/api/magpie/stats" && QueryString(target, "raf") != null)
+                    sample = new {
+                        raf = Query(target, "raf"), p95 = Query(target, "p95"), max = Query(target, "max"),
+                        tfps = Query(target, "tfps"), mhz = Query(target, "mhz"), at = DateTime.UtcNow.ToString("o")
+                    };
+                Reply(client, 200, headers, Stats.Response(path == "/health", Query(target, "trafficMin"), Query(target, "matrixHours"), sample));
+            }
             else Reply(client, 404, headers, "{\"ok\":false,\"error\":\"not_found\"}");
         }
         catch (IOException) { streaming = false; }
@@ -567,6 +691,7 @@ internal static class HaloFluxDaemon
 
     static int Main()
     {
+        try { SetProcessDPIAware(); } catch (EntryPointNotFoundException) { }
         int port;
         string configured = Environment.GetEnvironmentVariable("HALOFLUX_MAGPIE_PORT");
         if (string.IsNullOrEmpty(configured)) port = 17425;
@@ -586,6 +711,7 @@ internal static class HaloFluxDaemon
         {
             using (var timer = new Timer(_ => Stats.Sync(false), null, 1000, 1000))
             {
+                new Thread(StreamPointers) { IsBackground = true }.Start();
                 new Thread(Broadcast) { IsBackground = true }.Start();
                 new Thread(() => Accept(listener)) { IsBackground = true }.Start();
                 Message msg;

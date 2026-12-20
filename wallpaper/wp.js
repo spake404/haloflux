@@ -61,7 +61,7 @@
   const P = { ...DEFAULTS };
   function applyGeneralProperties(props) {
     const fps = Number(props?.fps);
-    if (Number.isFinite(fps) && fps > 0) window.__wpTargetFps = Math.max(15, Math.min(240, fps));
+    if (Number.isFinite(fps) && fps >= 0) window.__wpTargetFps = fps ? Math.max(15, Math.min(240, fps)) : 0;
   }
   const query = new URLSearchParams(location.search);
   if (query.has('fps')) applyGeneralProperties({ fps: query.get('fps') });
@@ -157,13 +157,16 @@
   function telemetryWorker(port) {
     let source, retry;
     function open(url) {
-      source = new EventSource(url);
+      const current = source = new EventSource(url);
       source.onmessage = e => {
-        let dy;
-        try { dy = JSON.parse(e.data)?.dy; } catch { return; }
-        if (Number.isFinite(dy)) port.postMessage(dy);
+        if (current !== source) return;
+        let msg;
+        try { msg = JSON.parse(e.data); } catch { return; }
+        if (Number.isFinite(msg?.dy)) port.postMessage({ dy: msg.dy });
+        else if (Number.isFinite(msg?.u) && Number.isFinite(msg.v)) port.postMessage({ u: msg.u, v: msg.v });
       };
       source.onerror = () => {
+        if (current !== source) return;
         source.close();
         retry = setTimeout(() => open(url), 10000);
       };
@@ -205,7 +208,9 @@
   }
   const network = createNetwork();
   network.onmessage = e => {
-    if (!window.__wpPaused) window.__haloCamWheel?.(e.data);
+    if (window.__wpPaused) return;
+    if (e.data.dy != null) window.__haloCamWheel?.(e.data.dy);
+    else if (P.camMode !== 'auto_only') window.__haloCamPointer?.(e.data.u, e.data.v);
   };
   window.__haloFetchStats = url => new Promise(resolve => {
     const { port1, port2 } = new MessageChannel();
@@ -220,6 +225,7 @@
       const endpoint = new URL('/api/halo/wheel', P.magpieUrl);
       if (/^https?:$/.test(endpoint.protocol)) url = endpoint.href;
     } catch { /* Keep the local fallback. */ }
+    url += '?mode=' + encodeURIComponent(P.camMode);
     if (wheelUrl === url) return;
     wheelUrl = url;
     network.postMessage({ wheel: url });
@@ -306,6 +312,7 @@
       if (dirtyUI) applyUI(false);
       if (dirtyAudio) applyAudio();
       if (dirtyMagpie) applyMagpie();
+      else if (props.cam_mode) connectWheel();
     },
     setPaused(p) {
       if (window.__wpPaused && !p) window.__wpResumedAt = performance.now();

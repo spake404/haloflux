@@ -1701,14 +1701,19 @@ new ResizeObserver(() => {
   calloutWidth = chkEl.offsetWidth;
   calloutHeight = chkEl.offsetHeight;
 }).observe(chkEl);
+let lastBx, lastBy;
 function drawCallout() {
-  chkEl.style.display = ROT ? 'none' : '';
+  if ((chkEl.style.display === 'none') !== ROT) chkEl.style.display = ROT ? 'none' : '';
   if (ROT) return;
   const a = -thS * 0.32;
   const anchor = toScreen(cx + Math.cos(a) * (RO + 30), cy + Math.sin(a) * (RO + 30));
   const box = toScreen(cx + Math.cos(a) * (RO + 30) + 120, cy + Math.sin(a) * (RO + 30) - 40);
   const bx = Math.min(W - calloutWidth - 12, Math.max(8, box.x)), by = Math.min(H - calloutHeight - 12, Math.max(40, box.y));
-  chkEl.style.transform = `translate(${bx}px,${by}px)`;
+  const px = Math.round(bx * 10) / 10, py = Math.round(by * 10) / 10;
+  if (px !== lastBx || py !== lastBy) {
+    chkEl.style.transform = `translate(${px}px,${py}px)`;
+    lastBx = px; lastBy = py;
+  }
   S.strokeStyle = 'rgba(230,233,238,.55)'; S.lineWidth = 0.8;
   S.beginPath(); S.moveTo(anchor.x, anchor.y); S.lineTo(bx, by + 12); S.stroke();
   S.fillStyle = '#fff'; S.fillRect(anchor.x - 1.5, anchor.y - 1.5, 3, 3);
@@ -1832,11 +1837,13 @@ const cAdv = document.getElementById('cAdv'), cDiff = document.getElementById('c
 let advP = [];
 function resizePanels() {
   [cAdv, cDiff, cVal, cIdx].forEach(fit);
+  cDiff.diffKey = cIdx.idxKey = null;
   advP = Array.from({ length: 320 }, () => ({ x: rnd() * cAdv.w, y: rnd() * cAdv.h, l: rnd() * 3 }));
   valBuf = [[], [], []];
 }
 let T = 0;
 const flow = (x, y) => Math.sin(x * 0.035 + T * 0.6) * Math.cos(y * 0.05 - T * 0.4) * Math.PI + Math.sin((x + y) * 0.01 + T * 0.2);
+let advGrid;
 function drawAdv(dt) {
   if (window.__magpieActive && typeof window.__drawMagpieAdv === 'function') {
     window.__drawMagpieAdv(cAdv, dt, T);
@@ -1844,8 +1851,14 @@ function drawAdv(dt) {
   }
   const x = cAdv.x, w = cAdv.w, h = cAdv.h;
   x.fillStyle = 'rgba(14,15,18,0.22)'; x.fillRect(0, 0, w, h);
-  x.fillStyle = 'rgba(120,125,135,.25)';
-  for (let i = 6; i < w; i += 12) for (let j = 6; j < h; j += 12) x.fillRect(i, j, 1, 1);
+  if (!advGrid || advGrid.width !== Math.ceil(w) || advGrid.height !== Math.ceil(h)) {
+    advGrid = document.createElement('canvas');
+    advGrid.width = Math.ceil(w); advGrid.height = Math.ceil(h);
+    const grid = advGrid.getContext('2d');
+    grid.fillStyle = 'rgba(120,125,135,.25)';
+    for (let i = 6; i < w; i += 12) for (let j = 6; j < h; j += 12) grid.fillRect(i, j, 1, 1);
+  }
+  x.drawImage(advGrid, 0, 0, w, h);
   x.strokeStyle = 'rgba(235,238,244,.7)'; x.lineWidth = 0.8; x.beginPath();
   for (const p of advP) {
     const a = flow(p.x, p.y), nx = p.x + Math.cos(a) * 22 * dt, ny = p.y + Math.sin(a) * 22 * dt;
@@ -1944,13 +1957,23 @@ function drawIdx() {
 /* =========================================================
    LOOP
    ========================================================= */
-let last = performance.now(), panelTick = 0;
+let last = performance.now(), advAcc = 0, panelAcc = 0;
+function drawPanels(dt) {
+  advAcc += dt; panelAcc += dt;
+  if (advAcc >= 1 / 60) {
+    drawAdv(Math.min(0.05, advAcc));
+    advAcc = 0;
+  }
+  if (panelAcc >= 0.05) {
+    drawDiff(); drawVal(); drawIdx(); agentsTick(Math.min(0.15, panelAcc));
+    panelAcc = 0;
+  }
+}
 function frame(now) {
   const elapsed = Math.max(0, (now - last) / 1000);
   const dt = Math.min(0.05, elapsed); last = now; T += dt;
   drawStage(dt, elapsed);
-  drawAdv(dt);
-  if ((panelTick++ % 3) === 0) { drawDiff(); drawVal(); drawIdx(); agentsTick(dt * 3); }
+  drawPanels(dt);
   requestAnimationFrame(frame);
 }
 let rzT, ready = false, started = false;

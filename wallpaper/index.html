@@ -531,6 +531,24 @@ function configureCamera() {
 }
 configureCamera();
 manualCam.bind(stage, cam);
+const __hfPerf = { frames: 0, moves: 0, winStart: performance.now(), maxDt: 0, dts: new Float32Array(180) };
+window.__haloCamPointer = (u, v) => {
+  __hfPerf.moves++;
+  manualCam.onNormalizedPointer(u * window.innerWidth, v * window.innerHeight);
+};
+window.__haloPerfSample = () => {
+  const p = __hfPerf, now = performance.now(), seconds = Math.max(0.001, (now - p.winStart) / 1000);
+  const samples = p.dts.slice(0, p.frames).sort();
+  const result = {
+    rafFps: +(p.frames / seconds).toFixed(1),
+    p95Ms: +(samples[Math.ceil(samples.length * 0.95) - 1] || 0).toFixed(2),
+    maxMs: +p.maxDt.toFixed(2), targetFps: window.__wpTargetFps || 0,
+    mouseHz: +(p.moves / seconds).toFixed(1)
+  };
+  p.frames = p.moves = p.maxDt = 0;
+  p.winStart = now;
+  return result;
+};
 window.__haloCamWheel = dy => manualCam.onWheel(dy, cam);
 let lanePad = 0, returnMargin = 0;
 let shots = [], shotI = 0, shotT = 0, camPhase = 'hold', camFrom = null;
@@ -897,6 +915,11 @@ function addBeam(bin, x, y, x1, y1, alpha, width) {
   bin.alpha += alpha;
   bin.coverage += alpha * width;
 }
+// Single segments take Chromium's line fast path. A compound stroke of
+// disconnected rays otherwise rasterizes a mask spanning the whole halo.
+function strokeLine(x, y, x1, y1) {
+  S.beginPath(); S.moveTo(x, y); S.lineTo(x1, y1); S.stroke();
+}
 function flushBeams() {
   for (let i = 0; i < beamBins.length; i++) {
     const bin = beamBins[i], xy = bin.xy;
@@ -904,11 +927,9 @@ function flushBeams() {
     S.strokeStyle = GR['s' + (i % 3)];
     S.globalAlpha = Math.min(1, bin.alpha * 4 / xy.length);
     S.lineWidth = bin.coverage / bin.alpha;
-    S.beginPath();
     for (let j = 0; j < xy.length; j += 4) {
-      S.moveTo(xy[j], xy[j + 1]); S.lineTo(xy[j + 2], xy[j + 3]);
+      strokeLine(xy[j], xy[j + 1], xy[j + 2], xy[j + 3]);
     }
-    S.stroke();
     xy.length = bin.alpha = bin.coverage = 0;
   }
 }
@@ -1050,13 +1071,12 @@ function drawOuterNear() {
   flushBeams();
   S.strokeStyle = '#fff'; S.lineWidth = 1.05;
   for (const lv of [0.35, 0.65, 1]) {
-    S.globalAlpha = Math.min(1, lv * C.dashBright); S.beginPath();
+    S.globalAlpha = Math.min(1, lv * C.dashBright);
     const dp = col.dash;
     for (let i = 0; i < dp.length; i += 5) {
       const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
-      S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2])); S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
+      strokeLine(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2]), cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
     }
-    S.stroke();
   }
   S.fillStyle = '#fff';
   for (let i = 0; i < col.tip.length; i += 4) {
@@ -1421,6 +1441,12 @@ function renderSlot(s) {
   s.cLo = cLo;
 }
 function rimW() { return Math.max(3, (RO - R) * 0.065 * C.rimWidth); }
+const rimLines = [];
+function strokeRimLines() {
+  for (let i = 0; i < rimLines.length; i += 4) {
+    strokeLine(rimLines[i], rimLines[i + 1], rimLines[i + 2], rimLines[i + 3]);
+  }
+}
 function drawRing(dt) {
   const breath = 1 + .0025 * audioDrive * A.beatPulse;
   const band = RO - R, RB = rimW();
@@ -1444,7 +1470,7 @@ function drawRing(dt) {
   // inner + outer rim bands: Nyquist-safe angular step prevents moire beating while keeping technical ticks
   const minRimStep = 2.2 / Math.max(200, R);
   const rimStep = Math.max(minRimStep, (0.24 / Math.max(0.3, C.rimDensity)) * Math.PI / 180);
-  S.beginPath();
+  rimLines.length = 0;
   tick(rimStep, (ca, sa, n, a) => {
     const major = n % 6 === 0;
     const hi = hash(n), ho = hash(n + 77);
@@ -1460,12 +1486,12 @@ function drawRing(dt) {
       li += (dynI - baseI) * A.activity;
       lo += (dynO - baseO) * A.activity;
     }
-    S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
-    S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
+    rimLines.push(ca * (R + 1.5), sa * (R + 1.5), ca * (R + 1.5 + li), sa * (R + 1.5 + li));
+    rimLines.push(ca * (RO - 1.5), sa * (RO - 1.5), ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
   });
   S.globalCompositeOperation = 'lighter';
-  S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.06 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.6 * C.rimBright; S.stroke();
-  S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; S.stroke();
+  S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.06 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.6 * C.rimBright; strokeRimLines();
+  S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; strokeRimLines();
   const effScale = cam.z * DPR;
   let regen = halo.active ? 2 : 1;
   let slotBudget = 2;
@@ -1493,13 +1519,12 @@ function drawRing(dt) {
   arc(R, 1.5, 1); arc(R + RB + 3, 0.6, 0.6); arc(RO - RB - 3, 0.6, 0.55);
   S.globalCompositeOperation = 'lighter'; arc(RO, 3.5, 0.1); S.globalCompositeOperation = 'source-over';
   arc(RO, 1.3, 0.95);
-  S.beginPath();
-  tick(1 * Math.PI / 180, (ca, sa) => { S.moveTo(ca * (R - 2), sa * (R - 2)); S.lineTo(ca * (R - 5), sa * (R - 5)); });
+  S.strokeStyle = 'rgba(230,233,240,.5)'; S.lineWidth = 0.6;
+  tick(1 * Math.PI / 180, (ca, sa) => { strokeLine(ca * (R - 2), sa * (R - 2), ca * (R - 5), sa * (R - 5)); });
   tick(0.25 * Math.PI / 180, (ca, sa, n) => {
     const m = ((n % 20) + 20) % 20, L = m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5;
-    S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
+    strokeLine(ca * (RO + 2), sa * (RO + 2), ca * (RO + 2 + L), sa * (RO + 2 + L));
   });
-  S.strokeStyle = 'rgba(230,233,240,.5)'; S.lineWidth = 0.6; S.stroke();
   S.restore();
 }
 
@@ -1666,12 +1691,17 @@ new ResizeObserver(() => {
   calloutWidth = chkEl.offsetWidth;
   calloutHeight = chkEl.offsetHeight;
 }).observe(chkEl);
+let lastBx, lastBy;
 function drawCallout() {
   const a = -thS * 0.32;
   const anchor = toScreen(cx + Math.cos(a) * (RO + 30), cy + Math.sin(a) * (RO + 30));
   const box = toScreen(cx + Math.cos(a) * (RO + 30) + 120, cy + Math.sin(a) * (RO + 30) - 40);
   const bx = Math.min(W - calloutWidth - 12, Math.max(8, box.x)), by = Math.min(H - calloutHeight - 12, Math.max(40, box.y));
-  chkEl.style.transform = `translate(${bx}px,${by}px)`;
+  const px = Math.round(bx * 10) / 10, py = Math.round(by * 10) / 10;
+  if (px !== lastBx || py !== lastBy) {
+    chkEl.style.transform = `translate(${px}px,${py}px)`;
+    lastBx = px; lastBy = py;
+  }
   S.strokeStyle = 'rgba(230,233,238,.55)'; S.lineWidth = 0.8;
   S.beginPath(); S.moveTo(anchor.x, anchor.y); S.lineTo(bx, by + 12); S.stroke();
   S.fillStyle = '#fff'; S.fillRect(anchor.x - 1.5, anchor.y - 1.5, 3, 3);
@@ -1795,11 +1825,13 @@ const cAdv = document.getElementById('cAdv'), cDiff = document.getElementById('c
 let advP = [];
 function resizePanels() {
   [cAdv, cDiff, cVal, cIdx].forEach(fit);
+  cDiff.diffKey = cIdx.idxKey = null;
   advP = Array.from({ length: 320 }, () => ({ x: rnd() * cAdv.w, y: rnd() * cAdv.h, l: rnd() * 3 }));
   valBuf = [[], [], []];
 }
 let T = 0;
 const flow = (x, y) => Math.sin(x * 0.035 + T * 0.6) * Math.cos(y * 0.05 - T * 0.4) * Math.PI + Math.sin((x + y) * 0.01 + T * 0.2);
+let advGrid;
 function drawAdv(dt) {
   if (window.__magpieActive && typeof window.__drawMagpieAdv === 'function') {
     window.__drawMagpieAdv(cAdv, dt, T);
@@ -1807,8 +1839,14 @@ function drawAdv(dt) {
   }
   const x = cAdv.x, w = cAdv.w, h = cAdv.h;
   x.fillStyle = 'rgba(14,15,18,0.22)'; x.fillRect(0, 0, w, h);
-  x.fillStyle = 'rgba(120,125,135,.25)';
-  for (let i = 6; i < w; i += 12) for (let j = 6; j < h; j += 12) x.fillRect(i, j, 1, 1);
+  if (!advGrid || advGrid.width !== Math.ceil(w) || advGrid.height !== Math.ceil(h)) {
+    advGrid = document.createElement('canvas');
+    advGrid.width = Math.ceil(w); advGrid.height = Math.ceil(h);
+    const grid = advGrid.getContext('2d');
+    grid.fillStyle = 'rgba(120,125,135,.25)';
+    for (let i = 6; i < w; i += 12) for (let j = 6; j < h; j += 12) grid.fillRect(i, j, 1, 1);
+  }
+  x.drawImage(advGrid, 0, 0, w, h);
   x.strokeStyle = 'rgba(235,238,244,.7)'; x.lineWidth = 0.8; x.beginPath();
   for (const p of advP) {
     const a = flow(p.x, p.y), nx = p.x + Math.cos(a) * 22 * dt, ny = p.y + Math.sin(a) * 22 * dt;
@@ -1907,17 +1945,25 @@ function drawIdx() {
 /* =========================================================
    LOOP
    ========================================================= */
-let last = performance.now(), panelTick = 0;
+let last = performance.now(), advAcc = 0, panelAcc = 0;
+function drawPanels(dt) {
+  advAcc += dt; panelAcc += dt;
+  if (advAcc >= 1 / 60) {
+    drawAdv(Math.min(0.05, advAcc));
+    advAcc = 0;
+  }
+  if (panelAcc >= 0.05) {
+    drawDiff(); drawVal(); drawIdx(); agentsTick(Math.min(0.15, panelAcc));
+    panelAcc = 0;
+  }
+}
 function frame(now) {
   const elapsed = Math.max(0, (now - last) / 1000);
   const dt = Math.min(0.05, elapsed); last = now; T += dt;
+  __hfPerf.dts[__hfPerf.frames++ % 180] = elapsed * 1000;
+  __hfPerf.maxDt = Math.max(__hfPerf.maxDt, elapsed * 1000);
   drawStage(dt, elapsed);
-  if (window.__wpShowUI !== false) {
-    drawAdv(dt);
-    if ((panelTick++ % 3) === 0) {
-      drawDiff(); drawVal(); drawIdx(); agentsTick(dt * 3);
-    }
-  }
+  if (window.__wpShowUI !== false) drawPanels(dt);
   requestAnimationFrame(frame);
 }
 let rzT, ready = false, started = false, lastStageKey = '';
@@ -1932,19 +1978,29 @@ function resizeAll(force) {
   if (!started) { started = true; last = performance.now(); requestAnimationFrame(frame); }
 }
 const origFrame = frame;
-let lastFrameAt = -Infinity;
+let lastFrameAt = -Infinity, lastTarget;
 frame = function frame(now) {
   // The host may suspend animation frames for the entire pause.
   if (window.__wpPaused || !ready) {
     last = now; lastFrameAt = -Infinity;
     requestAnimationFrame(frame); return;
   }
-  if (window.__wpResumedAt > last) last = window.__wpResumedAt;
-  if (window.__wpTargetFps > 0) {
-    const minMs = 1000 / window.__wpTargetFps;
-    if (now - lastFrameAt < minMs * 0.90) { requestAnimationFrame(frame); return; }
+  if (window.__wpResumedAt > __hfPerf.winStart) {
+    __hfPerf.frames = __hfPerf.moves = __hfPerf.maxDt = 0;
+    __hfPerf.winStart = window.__wpResumedAt;
+    last = window.__wpResumedAt;
+    lastFrameAt = -Infinity;
   }
-  lastFrameAt = now;
+  const target = window.__wpTargetFps;
+  if (target !== lastTarget) { lastTarget = target; lastFrameAt = -Infinity; }
+  if (target > 0 && target < 235) {
+    const interval = 1000 / target, delta = now - lastFrameAt;
+    if (delta < interval - 0.35) { requestAnimationFrame(frame); return; }
+    // A slightly early VSync consumes one interval too. Modulo alone would
+    // leave the deadline unchanged and admit the next VSync twice.
+    lastFrameAt = delta > interval * 2 ? now :
+      delta < interval ? lastFrameAt + interval : now - (delta % interval);
+  }
   origFrame(now);
 };
 new ResizeObserver(() => { clearTimeout(rzT); rzT = setTimeout(resizeAll, 120); }).observe(document.getElementById('stageWrap'));

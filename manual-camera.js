@@ -31,7 +31,7 @@
       targetZ = manualZoom ?? (active ? targetZ : clamp(cam?.z ?? 1, MIN_Z, MAX_Z));
     }
   }
-  let refreshStageRect;
+  let refreshStageRect, stageRect;
   function setGeometry(g) {
     refreshStageRect?.();
     W = g.W; H = g.H; rotated = !!g.rotated;
@@ -87,8 +87,11 @@
     return 'manual';
   }
 
+  function onNormalizedPointer(clientX, clientY) {
+    if (stageRect) onPointerMove(clientX, clientY, stageRect);
+  }
   function bind(stage, cam, { toggleMode, touch } = {}) {
-    let stageRect = stage.getBoundingClientRect();
+    stageRect = stage.getBoundingClientRect();
     refreshStageRect = () => { stageRect = stage.getBoundingClientRect(); };
     window.addEventListener('resize', refreshStageRect);
     window.addEventListener('scroll', refreshStageRect, true);
@@ -129,5 +132,5 @@
     }
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) stage.addEventListener(type, track, { passive: false });
   }
-  window.__haloCam = { normalizeMode, configure, setGeometry, isManualActive, getState, onWheel, onPointerMove, onPinch, onDrag, reset, step, bind };
+  window.__haloCam = { normalizeMode, configure, setGeometry, isManualActive, getState, onWheel, onPointerMove, onNormalizedPointer, onPinch, onDrag, reset, step, bind };
 })();
