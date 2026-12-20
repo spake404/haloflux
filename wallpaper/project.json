@@ -33,7 +33,7 @@
 				"condition": "camera.value == true",
 				"options": [
 					{
-						"label": "自动运镜",
+						"label": "智能自动（桌面滚轮接管，30秒回自动）",
 						"value": "auto"
 					},
 					{
@@ -48,7 +48,7 @@
 				"text": "手动平移幅度",
 				"type": "slider",
 				"value": 1,
-				"condition": "camera.value == true && cam_mode.value == \"manual\"",
+				"condition": "camera.value == true",
 				"min": 0.2,
 				"max": 2,
 				"step": 0.05,
@@ -61,7 +61,7 @@
 				"text": "手动跟手平滑度",
 				"type": "slider",
 				"value": 0.55,
-				"condition": "camera.value == true && cam_mode.value == \"manual\"",
+				"condition": "camera.value == true",
 				"min": 0.2,
 				"max": 1,
 				"step": 0.05,

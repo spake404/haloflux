@@ -147,7 +147,81 @@
   }
 
   let fromWE = false;
+  // The wallpaper may start before telemetry. Keep both network paths off
+  // the rendering thread, including retries while the local server is down.
+  function telemetryWorker(port) {
+    let source, retry;
+    function open(url) {
+      source = new EventSource(url);
+      source.onmessage = e => {
+        let dy;
+        try { dy = JSON.parse(e.data)?.dy; } catch { return; }
+        if (Number.isFinite(dy)) port.postMessage(dy);
+      };
+      source.onerror = () => {
+        source.close();
+        retry = setTimeout(() => open(url), 10000);
+      };
+    }
+    port.onmessage = async ({ data, ports }) => {
+      if (data.wheel) {
+        clearTimeout(retry);
+        source?.close();
+        open(data.wheel);
+        return;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      try {
+        const res = await fetch(data.stats, { cache: 'no-store', signal: controller.signal });
+        ports[0].postMessage(res.ok ? await res.json() : null);
+      } catch {
+        ports[0].postMessage(null);
+      } finally {
+        clearTimeout(timer);
+        ports[0].close();
+      }
+    };
+  }
+
+  // Blob URLs also work when Wallpaper Engine loads the page via file://.
+  function createNetwork() {
+    const script = URL.createObjectURL(new Blob([`(${telemetryWorker})(self);`], { type: 'text/javascript' }));
+    try {
+      return new Worker(script);
+    } catch {
+      // Embedded browsers may disallow workers. Keep the same message API.
+      const { port1, port2 } = new MessageChannel();
+      telemetryWorker(port2);
+      return port1;
+    } finally {
+      URL.revokeObjectURL(script);
+    }
+  }
+  const network = createNetwork();
+  network.onmessage = e => {
+    if (!window.__wpPaused) window.__haloCamWheel?.(e.data);
+  };
+  window.__haloFetchStats = url => new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = e => { port1.close(); resolve(e.data); };
+    network.postMessage({ stats: url }, [port2]);
+  });
+
+  let wheelUrl;
+  function connectWheel() {
+    let url = 'http://127.0.0.1:17425/api/halo/wheel';
+    try {
+      const endpoint = new URL('/api/halo/wheel', P.magpieUrl);
+      if (/^https?:$/.test(endpoint.protocol)) url = endpoint.href;
+    } catch { /* Keep the local fallback. */ }
+    if (wheelUrl === url) return;
+    wheelUrl = url;
+    network.postMessage({ wheel: url });
+  }
+
   function applyMagpie() {
+    connectWheel();
     if (!window.__magpieHud) return;
     window.__magpieHud.configure({
       enabled: P.magpie,

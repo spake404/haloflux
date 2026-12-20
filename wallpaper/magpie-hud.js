@@ -547,19 +547,28 @@
     syncBrowserColorUI(family);
   }
 
-  async function pollOnce() {
-    if (!config.enabled || window.__wpPaused || inFlight) return;
-    inFlight = true;
+  async function fetchStats(reqUrl) {
+    if (window.__haloFetchStats) return window.__haloFetchStats(reqUrl);
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const abortTimer = controller ? setTimeout(() => controller.abort(), 3000) : null;
     try {
-      const sep = config.url.includes('?') ? '&' : '?';
-      const reqUrl = `${config.url}${sep}trafficMin=${encodeURIComponent(config.trafficMinutes)}&matrixHours=${encodeURIComponent(config.matrixHours)}`;
       const fetchOpts = { cache: 'no-store' };
       if (controller) fetchOpts.signal = controller.signal;
       const res = await fetch(reqUrl, fetchOpts);
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
+      return await res.json();
+    } finally {
+      if (abortTimer) clearTimeout(abortTimer);
+    }
+  }
+
+  async function pollOnce() {
+    if (!config.enabled || window.__wpPaused || inFlight) return;
+    inFlight = true;
+    try {
+      const sep = config.url.includes('?') ? '&' : '?';
+      const reqUrl = `${config.url}${sep}trafficMin=${encodeURIComponent(config.trafficMinutes)}&matrixHours=${encodeURIComponent(config.matrixHours)}`;
+      const data = await fetchStats(reqUrl);
       if (!data || !data.ok || data.fileExists === false) throw new Error('Usage data unavailable');
       window.__magpieActive = true;
       renderSnapshot(data);
@@ -580,7 +589,6 @@
         pushHaloTelemetry(null);
       }
     } finally {
-      if (abortTimer) clearTimeout(abortTimer);
       inFlight = false;
     }
   }

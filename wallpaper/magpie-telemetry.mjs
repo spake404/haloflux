@@ -1,3 +1,6 @@
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -497,6 +500,76 @@ setInterval(() => {
   }
 }, 1000);
 
+const wheelClients = new Set();
+const bridgeExe = fileURLToPath(new URL('./wheel-bridge.exe', import.meta.url));
+let bridge, retries = 0, stopping = false;
+
+function broadcastWheel({ dy, x, y }) {
+  const frame = `data: ${JSON.stringify({ dy, x, y })}\n\n`;
+  for (const client of wheelClients) {
+    if (!client.writableNeedDrain) client.write(frame);
+  }
+}
+
+function startBridge() {
+  if (stopping || process.platform !== 'win32' || !fs.existsSync(bridgeExe)) return;
+  bridge = spawn(bridgeExe, [String(process.pid)], {
+    windowsHide: true, stdio: ['ignore', 'pipe', 'ignore']
+  });
+  const lines = createInterface({ input: bridge.stdout });
+  lines.on('line', line => {
+    let event;
+    try { event = JSON.parse(line); } catch { return; }
+    if (event && [event.dy, event.x, event.y].every(Number.isFinite)) broadcastWheel(event);
+  });
+  bridge.on('error', err => console.warn('Wheel bridge unavailable:', err.message));
+  bridge.once('close', () => {
+    bridge = null;
+    if (!stopping && retries++ < 5) setTimeout(startBridge, 5000);
+  });
+}
+
+process.on('exit', () => {
+  stopping = true;
+  bridge?.kill();
+});
+process.once('SIGINT', () => process.exit(0));
+process.once('SIGTERM', () => process.exit(0));
+
+function streamWheel(req, res) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+    'Access-Control-Allow-Origin': '*'
+  });
+  res.write(': connected\n\n');
+  wheelClients.add(res);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  req.on('close', () => {
+    clearInterval(ping);
+    wheelClients.delete(res);
+  });
+}
+
+function testWheel(req, res) {
+  if (!['127.0.0.1', '::1'].includes(req.socket.remoteAddress)) return res.writeHead(403).end();
+  let body = '', size = 0;
+  req.on('data', chunk => {
+    size += chunk.length;
+    if (size <= 128) body += chunk;
+    else if (!res.writableEnded) res.writeHead(413).end();
+  });
+  req.on('end', () => {
+    if (res.writableEnded) return;
+    let dy;
+    try { dy = JSON.parse(body)?.dy; } catch { /* invalid body */ }
+    if (!Number.isFinite(dy) || !dy || Math.abs(dy) > 480) return res.writeHead(400).end();
+    broadcastWheel({ dy, x: 0, y: 0 });
+    res.writeHead(204).end();
+  });
+}
+
 const server = http.createServer((req, res) => {
   const origin = req.headers.origin;
   res.setHeader('Vary', 'Origin');
@@ -523,6 +596,10 @@ const server = http.createServer((req, res) => {
 
   const parsedUrl = new URL(req.url || '/', `http://${HOST}:${PORT}`);
   const reqPath = parsedUrl.pathname;
+  if (reqPath === '/api/halo/wheel') {
+    if (req.method === 'GET') return streamWheel(req, res);
+    if (req.method === 'POST') return testWheel(req, res);
+  }
   if (reqPath === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ ok: true, fileExists: state.fileExists, seq: state.seq }));
@@ -550,5 +627,6 @@ server.on('error', (err) => {
 });
 
 server.listen(PORT, HOST, () => {
+  startBridge();
   console.log(`HALOFLUX Magpie telemetry listening on http://${HOST}:${PORT}`);
 });

@@ -32,10 +32,7 @@ if (-not (Test-Path $targetDir)) {
   New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
 }
 
-Copy-Item -Path (Join-Path $srcDir '*') -Destination $targetDir -Recurse -Force
-Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $targetDir -Force
-Write-Output "Installed wallpaper files to: $targetDir"
-
+$telemetryScript = Join-Path $targetDir 'magpie-telemetry.mjs'
 $vbsLauncher = Join-Path $targetDir 'start-telemetry.vbs'
 $wscriptPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
 $launcherArgs = '//B //Nologo "{0}"' -f $vbsLauncher
@@ -46,13 +43,28 @@ $taskRegistered = $false
 if (Get-Command Stop-ScheduledTask -ErrorAction SilentlyContinue) {
   Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
 }
-$existing = Get-CimInstance Win32_Process -Filter "Name='wscript.exe' OR Name='node.exe'" |
+$existing = Get-CimInstance Win32_Process -Filter "Name='wscript.exe' OR Name='node.exe' OR Name='wheel-bridge.exe'" |
   Where-Object {
+    $_.Name -eq 'wheel-bridge.exe' -or
     ($_.Name -eq 'wscript.exe' -and $_.CommandLine -like '*start-telemetry.vbs*') -or
     ($_.Name -eq 'node.exe' -and $_.CommandLine -like '*magpie-telemetry.mjs*')
   }
 foreach ($proc in $existing) {
   Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+}
+
+Copy-Item -Path (Join-Path $srcDir '*') -Destination $targetDir -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $targetDir -Force
+Write-Output "Installed wallpaper files to: $targetDir"
+
+$compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$bridgeExe = Join-Path $targetDir 'wheel-bridge.exe'
+$bridgeSource = Join-Path $targetDir 'wheel-bridge.cs'
+if (Test-Path -LiteralPath $compiler) {
+  & $compiler /nologo /optimize+ /target:winexe "/out:$bridgeExe" $bridgeSource
+  if ($LASTEXITCODE -ne 0) { throw "Wheel bridge compilation failed ($LASTEXITCODE)." }
+} else {
+  Write-Warning 'Windows .NET Framework compiler unavailable. Skipping desktop wheel bridge build.'
 }
 
 try {
@@ -81,7 +93,8 @@ try {
 if ($taskRegistered) {
   Start-ScheduledTask -TaskName $taskName
 } else {
-  Start-Process -FilePath $wscriptPath -ArgumentList $launcherArgs -WorkingDirectory $targetDir -WindowStyle Hidden
+  $nodePath = (Get-Command node -ErrorAction Stop).Source
+  Start-Process -FilePath $nodePath -ArgumentList @("`"$telemetryScript`"") -WorkingDirectory $targetDir -WindowStyle Hidden
 }
 
 $timer = [System.Diagnostics.Stopwatch]::StartNew()

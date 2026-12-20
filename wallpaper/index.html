@@ -532,6 +532,7 @@ function configureCamera() {
 }
 configureCamera();
 manualCam.bind(stage, cam);
+window.__haloCamWheel = dy => manualCam.onWheel(dy, cam);
 let lanePad = 0, returnMargin = 0;
 let shots = [], shotI = 0, shotT = 0, camPhase = 'hold', camFrom = null;
 function buildShots() {
