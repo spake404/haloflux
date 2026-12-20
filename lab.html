@@ -126,6 +126,27 @@ header{display:grid;grid-template-columns:minmax(240px,1.7fr) repeat(5,minmax(0,
   header{padding:10px 16px 0}
   .panels{grid-template-columns:minmax(0,1fr);padding:8px 16px 16px}
 }
+@media (min-width:1001px){
+  .app{--hf-fit:clamp(.6,min(tan(atan2(100vw,2560px)),tan(atan2(100vh,1440px))),1.5)}
+  header,.panels,.status{zoom:var(--hf-fit)}
+  .feed,.code{font-size:max(9px,8px / var(--hf-fit))}
+  .agents,.routes{font-size:max(8px,8px / var(--hf-fit))}
+  .chk span{font-size:max(10px,12px * var(--hf-fit))}
+  header{grid-template-columns:minmax(max-content,1.7fr) repeat(5,minmax(0,1fr))}
+  .p{height:168px}
+}
+.agents{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ag{min-width:0}
+.ag .rl{overflow:hidden;text-overflow:ellipsis}
+.ag .st{flex-shrink:0}
+.chk{max-width:calc(100% - 24px)}
+.chk span{white-space:normal}
+@media (max-width:1400px){
+  .agents{column-gap:6px}
+  .ag{gap:3px}
+  .ag .cells i{width:5px}
+  .brand h1{font-size:clamp(14px,4vw,21px)}
+}
 </style>
 </head>
 <body>
@@ -538,9 +559,11 @@ function resizeStage() {
   const r = stage.getBoundingClientRect();
   W = r.width; H = r.height;
   stage.width = W * DPR; stage.height = H * DPR;
-  cx = W * 0.07; cy = H * 0.5;
-  R = Math.max(H * 0.78, W * 0.30);
-  RO = R + Math.max(90, Math.min(240, H * 0.3, W * 0.13)) * C.ringWidth;
+  const stageScale = Number(getComputedStyle(document.querySelector('header')).zoom) || 1;
+  const designWidth = Math.min(W, 2560 * stageScale);
+  cx = designWidth * 0.07; cy = H * 0.5;
+  R = Math.max(H * 0.78, designWidth * 0.30);
+  RO = R + Math.max(90 * stageScale, Math.min(240 * stageScale, H * 0.3, W * 0.13)) * C.ringWidth;
   RMAX = Math.hypot(W - cx, H / 2) + 60;
   thV = Math.asin(Math.min(1, (H / 2 + 60) / R));
   thS = Math.asin(Math.min(1, (H / 2 + 40) / RO));
@@ -1544,11 +1567,16 @@ const CHECKS = [['STABILITY CHECK', 'CFL = |u| Δt / Δx'], ['MASS CONSERVATION'
   ['BOUNDARY', 'u · n = 0  on ∂Ω'], ['PROJECTION', '∇²p = ∇ · u* / Δt']];
 let chkI = 0;
 const chkEl = document.getElementById('chk');
+let calloutWidth = 0, calloutHeight = 0;
+new ResizeObserver(() => {
+  calloutWidth = chkEl.offsetWidth;
+  calloutHeight = chkEl.offsetHeight;
+}).observe(chkEl);
 function drawCallout() {
   const a = -thS * 0.32;
   const anchor = toScreen(cx + Math.cos(a) * (RO + 30), cy + Math.sin(a) * (RO + 30));
   const box = toScreen(cx + Math.cos(a) * (RO + 30) + 120, cy + Math.sin(a) * (RO + 30) - 40);
-  const bx = Math.min(W - 190, Math.max(8, box.x)), by = Math.min(H - 60, Math.max(40, box.y));
+  const bx = Math.min(W - calloutWidth - 12, Math.max(8, box.x)), by = Math.min(H - calloutHeight - 12, Math.max(40, box.y));
   chkEl.style.transform = `translate(${bx}px,${by}px)`;
   S.strokeStyle = 'rgba(230,233,238,.55)'; S.lineWidth = 0.8;
   S.beginPath(); S.moveTo(anchor.x, anchor.y); S.lineTo(bx, by + 12); S.stroke();
