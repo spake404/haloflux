@@ -1,6 +1,6 @@
 {
 	"contentrating": "Everyone",
-	"description": "HALOFLUX  | BY Ryder -- Ms MAIKEBAIs CAT\nA beat-synced, breathing halo data visualization wallpaper.\n\nFeaturing a massive wireframe mesh, rotating data bands, and outer radiating light beams that dynamically rotate and sync to the beat with automatic camera movement. Built with pure native HTML5 Canvas, zero dependencies.\n\n⚙️ Customizable Settings\n(Adjustable directly via the wallpaper settings panel)\n\nVisual Presets: Default / Preset A (Dark Background) / Preset B (Bright Lines)\nSpeed Controls: Beat Speed & Ring Rotation Speed (Default: 0.6 for a soothing, eye-friendly experience; fully adjustable)\nAuto-Camera: Toggle On/Off & adjust camera movement intensity\nLighting & Glow: Glow Intensity & Beam Glow\nRetro Effects: Scanline Texture (On/Off)\nUI Customization: Show/Hide UI Panel (Turn off for a cleaner, halo-only look)\nAudio: Background Music (On/Off) & Volume Control\nPerformance Optimization: Auto-Pause when covered by fullscreen games (pauses both visuals and audio to save system resources)\n\n----------------\nOriginal work: HALOFLUX by Ryder191 (RYDER CODE / Ms MAIKEBAIs CAT)\nSource: https://github.com/Ryder191/haloflux\nLicense: PolyForm Noncommercial 1.0.0. Noncommercial use only; any commercial use or monetization is strictly prohibited.\nIf you republish this wallpaper (e.g. on the Steam Workshop), you must keep these lines in the description, must not present it as your own, and must not make any profit from it. See LICENSE.\n\n原作：HALOFLUX，作者 Ryder191（RYDER CODE / Ms MAIKEBAIs CAT）\n来源：https://github.com/Ryder191/haloflux\n仅限非商业用途，严禁任何商业用途和盈利。转发到创意工坊等平台必须在简介中保留本段，不得冒充原创，不得以任何形式盈利，详见 LICENSE。",
+	"description": "HALOFLUX  | BY Ryder -- Ms MAIKEBAIs CAT\nA beat-synced, breathing halo data visualization wallpaper.\n\nFeaturing a massive wireframe mesh, rotating data bands, and outer radiating light beams that dynamically rotate and sync to the beat with automatic camera movement. Built with pure native HTML5 Canvas, zero dependencies.\n\n⚙️ Customizable Settings\n(Adjustable directly via the wallpaper settings panel)\n\nVisual Presets: Default / Preset A (Dark Background) / Preset B (Bright Lines)\nSpeed Controls: Beat Speed & Ring Rotation Speed (Default: 0.6 for a soothing, eye-friendly experience; fully adjustable)\nCamera: Hybrid / Automatic / Manual & adjust camera movement intensity\nLighting & Glow: Glow Intensity & Beam Glow\nRetro Effects: Scanline Texture (On/Off)\nUI Customization: Show/Hide UI Panel (Turn off for a cleaner, halo-only look)\nAudio: Background Music (On/Off) & Volume Control\nPerformance Optimization: Auto-Pause when covered by fullscreen games (pauses both visuals and audio to save system resources)\n\n----------------\nOriginal work: HALOFLUX by Ryder191 (RYDER CODE / Ms MAIKEBAIs CAT)\nSource: https://github.com/Ryder191/haloflux\nLicense: PolyForm Noncommercial 1.0.0. Noncommercial use only; any commercial use or monetization is strictly prohibited.\nIf you republish this wallpaper (e.g. on the Steam Workshop), you must keep these lines in the description, must not present it as your own, and must not make any profit from it. See LICENSE.\n\n原作：HALOFLUX，作者 Ryder191（RYDER CODE / Ms MAIKEBAIs CAT）\n来源：https://github.com/Ryder191/haloflux\n仅限非商业用途，严禁任何商业用途和盈利。转发到创意工坊等平台必须在简介中保留本段，不得冒充原创，不得以任何形式盈利，详见 LICENSE。",
 	"file": "index.html",
 	"general": {
 		"supportsaudioprocessing": true,
@@ -10,76 +10,33 @@
 				"index": 6,
 				"max": 6,
 				"min": 0,
-				"order": 106,
+				"order": 109,
 				"precision": 1,
 				"step": 0.1,
 				"text": "光束辉光",
 				"type": "slider",
 				"value": 2.6
 			},
-			"camera": {
+			"cam_mode": {
 				"index": 3,
 				"order": 103,
-				"text": "运镜开关",
-				"type": "bool",
-				"value": true
-			},
-			"cam_mode": {
-				"index": 27,
-				"order": 127,
 				"text": "运镜模式",
 				"type": "combo",
-				"value": "auto",
-				"condition": "camera.value == true",
+				"value": "hybrid",
 				"options": [
 					{
-						"label": "智能自动（桌面滚轮接管，30秒回自动）",
-						"value": "auto"
+						"label": "自动+手动",
+						"value": "hybrid"
 					},
 					{
-						"label": "纯手动运镜（鼠标四向跟随）",
+						"label": "自动运镜",
+						"value": "auto_only"
+					},
+					{
+						"label": "手动运镜（不会自动恢复）",
 						"value": "manual"
 					}
 				]
-			},
-			"cam_pan": {
-				"index": 28,
-				"order": 128,
-				"text": "手动平移幅度",
-				"type": "slider",
-				"value": 1,
-				"condition": "camera.value == true",
-				"min": 0.2,
-				"max": 2,
-				"step": 0.05,
-				"precision": 2,
-				"fraction": true
-			},
-			"cam_smooth": {
-				"index": 29,
-				"order": 129,
-				"text": "手动跟手平滑度",
-				"type": "slider",
-				"value": 0.55,
-				"condition": "camera.value == true",
-				"min": 0.2,
-				"max": 1,
-				"step": 0.05,
-				"precision": 2,
-				"fraction": true
-			},
-			"cam_manual_zoom": {
-				"index": 30,
-				"order": 130,
-				"text": "手动缩放倍率",
-				"type": "slider",
-				"value": 1.2,
-				"condition": "camera.value == true && cam_mode.value == \"manual\"",
-				"min": 1,
-				"max": 3,
-				"step": 0.05,
-				"precision": 2,
-				"fraction": true
 			},
 			"camzoom": {
 				"fraction": true,
@@ -91,14 +48,54 @@
 				"step": 0.05,
 				"text": "运镜幅度",
 				"type": "slider",
-				"value": 1
+				"value": 1,
+				"condition": "cam_mode.value == \"hybrid\" || cam_mode.value == \"auto_only\""
+			},
+			"cam_manual_zoom": {
+				"index": 30,
+				"order": 105,
+				"text": "手动缩放倍率",
+				"type": "slider",
+				"value": 1.2,
+				"condition": "cam_mode.value == \"manual\"",
+				"min": 1,
+				"max": 3,
+				"step": 0.05,
+				"precision": 2,
+				"fraction": true
+			},
+			"cam_pan": {
+				"index": 28,
+				"order": 106,
+				"text": "手动平移幅度",
+				"type": "slider",
+				"value": 1,
+				"condition": "cam_mode.value == \"hybrid\" || cam_mode.value == \"manual\"",
+				"min": 0.2,
+				"max": 2,
+				"step": 0.05,
+				"precision": 2,
+				"fraction": true
+			},
+			"cam_smooth": {
+				"index": 29,
+				"order": 107,
+				"text": "手动跟手平滑度",
+				"type": "slider",
+				"value": 0.55,
+				"condition": "cam_mode.value == \"hybrid\" || cam_mode.value == \"manual\"",
+				"min": 0.2,
+				"max": 1,
+				"step": 0.05,
+				"precision": 2,
+				"fraction": true
 			},
 			"glow": {
 				"fraction": true,
 				"index": 5,
 				"max": 1.5,
 				"min": 0,
-				"order": 105,
+				"order": 108,
 				"precision": 2,
 				"step": 0.05,
 				"text": "柔光强度",
@@ -107,7 +104,7 @@
 			},
 			"music": {
 				"index": 9,
-				"order": 109,
+				"order": 112,
 				"text": "背景音乐",
 				"type": "bool",
 				"value": true
@@ -147,7 +144,7 @@
 			},
 			"scanlines": {
 				"index": 7,
-				"order": 107,
+				"order": 110,
 				"text": "扫描线质感",
 				"type": "bool",
 				"value": false
@@ -160,7 +157,7 @@
 			},
 			"showui": {
 				"index": 8,
-				"order": 108,
+				"order": 111,
 				"text": "显示界面面板（关闭=只留光环）",
 				"type": "bool",
 				"value": true
@@ -181,7 +178,7 @@
 				"index": 10,
 				"max": 100,
 				"min": 0,
-				"order": 110,
+				"order": 113,
 				"step": 1,
 				"text": "音乐音量",
 				"type": "slider",
@@ -189,21 +186,21 @@
 			},
 			"magpie": {
 				"index": 11,
-				"order": 111,
+				"order": 114,
 				"text": "Magpie Token 实时监控",
 				"type": "bool",
 				"value": true
 			},
 			"magpie_pulse": {
 				"index": 12,
-				"order": 112,
+				"order": 115,
 				"text": "新请求触发光环脉冲",
 				"type": "bool",
 				"value": true
 			},
 			"magpie_url": {
 				"index": 13,
-				"order": 113,
+				"order": 116,
 				"text": "Magpie 数据地址",
 				"type": "textinput",
 				"value": "http://127.0.0.1:17425/api/magpie/stats"
@@ -220,7 +217,7 @@
 						"value": "en"
 					}
 				],
-				"order": 114,
+				"order": 117,
 				"text": "界面语言 / Language",
 				"type": "combo",
 				"value": "zh"
@@ -229,7 +226,7 @@
 				"index": 15,
 				"max": 120,
 				"min": 0,
-				"order": 115,
+				"order": 118,
 				"step": 4,
 				"text": "底部任务栏避让 (px)",
 				"type": "slider",
@@ -238,13 +235,28 @@
 			"traffic_window": {
 				"index": 16,
 				"options": [
-					{ "label": "15 分钟", "value": "15" },
-					{ "label": "30 分钟", "value": "30" },
-					{ "label": "1 小时", "value": "60" },
-					{ "label": "2 小时", "value": "120" },
-					{ "label": "6 小时", "value": "360" }
+					{
+						"label": "15 分钟",
+						"value": "15"
+					},
+					{
+						"label": "30 分钟",
+						"value": "30"
+					},
+					{
+						"label": "1 小时",
+						"value": "60"
+					},
+					{
+						"label": "2 小时",
+						"value": "120"
+					},
+					{
+						"label": "6 小时",
+						"value": "360"
+					}
 				],
-				"order": 116,
+				"order": 119,
 				"text": "流量热力图区间",
 				"type": "combo",
 				"value": "30"
@@ -252,18 +264,27 @@
 			"matrix_hours": {
 				"index": 17,
 				"options": [
-					{ "label": "6 小时", "value": "6" },
-					{ "label": "12 小时", "value": "12" },
-					{ "label": "24 小时", "value": "24" }
+					{
+						"label": "6 小时",
+						"value": "6"
+					},
+					{
+						"label": "12 小时",
+						"value": "12"
+					},
+					{
+						"label": "24 小时",
+						"value": "24"
+					}
 				],
-				"order": 117,
+				"order": 120,
 				"text": "模型活跃矩阵区间",
 				"type": "combo",
 				"value": "24"
 			},
 			"magpie_model_color": {
 				"index": 18,
-				"order": 118,
+				"order": 121,
 				"text": "模型光环染色",
 				"type": "bool",
 				"value": false
@@ -271,7 +292,7 @@
 			"color_gpt": {
 				"condition": "magpie_model_color.value == true",
 				"index": 19,
-				"order": 119,
+				"order": 122,
 				"text": "GPT 光环颜色",
 				"type": "color",
 				"value": "1 1 1"
@@ -279,7 +300,7 @@
 			"color_gemini": {
 				"condition": "magpie_model_color.value == true",
 				"index": 20,
-				"order": 120,
+				"order": 123,
 				"text": "Gemini 光环颜色",
 				"type": "color",
 				"value": "0.26 0.52 0.96"
@@ -287,7 +308,7 @@
 			"color_claude": {
 				"condition": "magpie_model_color.value == true",
 				"index": 21,
-				"order": 121,
+				"order": 124,
 				"text": "Claude 光环颜色",
 				"type": "color",
 				"value": "0.85 0.47 0.34"
@@ -295,21 +316,21 @@
 			"color_grok": {
 				"condition": "magpie_model_color.value == true",
 				"index": 22,
-				"order": 122,
+				"order": 125,
 				"text": "Grok 光环颜色",
 				"type": "color",
 				"value": "0.72 0.75 0.80"
 			},
 			"audio_react": {
 				"index": 23,
-				"order": 123,
+				"order": 126,
 				"text": "音频律动响应",
 				"type": "bool",
 				"value": true
 			},
 			"audio_sens": {
 				"index": 24,
-				"order": 124,
+				"order": 127,
 				"text": "律动灵敏度",
 				"type": "slider",
 				"value": 1,
@@ -322,7 +343,7 @@
 			},
 			"audio_spectrum": {
 				"index": 25,
-				"order": 125,
+				"order": 128,
 				"text": "环内刻度频谱律动",
 				"type": "bool",
 				"value": true,
@@ -330,7 +351,7 @@
 			},
 			"audio_style": {
 				"index": 26,
-				"order": 126,
+				"order": 129,
 				"text": "律动风格",
 				"type": "combo",
 				"value": "balanced",

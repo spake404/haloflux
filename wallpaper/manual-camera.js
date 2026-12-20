@@ -4,9 +4,10 @@
   const MIN_Z = 1, MAX_Z = 3.2, RETURN_SEC = 30;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   let W, H, refX, refY, rotated = false;
-  let enabled = true, mode = 'auto', pan = 1, smooth = 0.55;
+  let enabled = true, mode = 'hybrid', pan = 1, smooth = 0.55;
   let manualZoom;
   let nx = 0, ny = 0, targetZ = 1, takeoverRemaining = 0, returning = false;
+  const normalizeMode = value => ['manual', 'auto_only'].includes(value) ? value : 'hybrid';
   const isManualActive = () => enabled && (mode === 'manual' || takeoverRemaining > 0);
   const getState = () => ({ mode, manualActive: isManualActive(), takeoverRemaining, nx, ny, targetZ, refX, refY });
 
@@ -18,9 +19,10 @@
     enabled = !!(options.enabled ?? enabled);
     pan = clamp(options.pan ?? pan, 0.2, 2);
     smooth = clamp(options.smooth ?? smooth, 0.2, 1);
-    const next = options.mode ?? mode;
+    const next = normalizeMode(options.mode ?? mode);
     if (next !== mode || !enabled) takeoverRemaining = 0;
-    mode = next === 'manual' ? 'manual' : 'auto';
+    mode = next;
+    if (mode === 'auto_only') { nx = ny = 0; targetZ = 1; }
     if (!enabled) {
       nx = ny = 0; targetZ = 1; returning = false;
     } else if (active && !isManualActive()) returning = true;
@@ -34,10 +36,10 @@
     refX = g.cx + (g.R + g.RO) / 2; refY = g.cy;
   }
   function zoom(scale, cam) {
-    if (!enabled || window.__wpPaused) return;
+    if (!enabled || mode === 'auto_only' || window.__wpPaused) return;
     targetZ = clamp((isManualActive() ? targetZ : cam.z) * scale, MIN_Z, MAX_Z);
     returning = false;
-    if (mode === 'auto') takeoverRemaining = RETURN_SEC;
+    if (mode === 'hybrid') takeoverRemaining = RETURN_SEC;
   }
   function onWheel(deltaY, cam) {
     if (deltaY) zoom(Math.exp(-clamp(deltaY, -480, 480) * 0.0016), cam);
@@ -46,7 +48,7 @@
     if (scale > 0 && scale !== 1) zoom(scale, cam);
   }
   function onPointerMove(clientX, clientY, rect) {
-    if (!enabled || window.__wpPaused || !W || !rect.width || !rect.height) return;
+    if (!enabled || mode === 'auto_only' || window.__wpPaused || !W || !rect.width || !rect.height) return;
     const u = (clientX - rect.left) / rect.width, v = (clientY - rect.top) / rect.height;
     const x = (rotated ? 1 - v : u) * W, y = (rotated ? u : v) * H;
     // MouseEvent coordinates can be rounded to integer CSS pixels.
@@ -59,7 +61,7 @@
     ny = clamp(ny + 2 * (rotated ? dx : dy) / H, -1, 1);
   }
   function reset() {
-    if (enabled && mode === 'auto') returning = true;
+    if (enabled && mode === 'hybrid') returning = true;
     nx = ny = takeoverRemaining = 0; targetZ = 1;
   }
   function step(dt, cam, elapsed = dt) {
@@ -89,7 +91,7 @@
     });
     // Only the canvas can consume wheel events. Overlay and feed scrolling stays native.
     window.addEventListener('wheel', e => {
-      if (e.target !== stage || !enabled || window.__wpPaused || !e.deltaY || e.defaultPrevented) return;
+      if (e.target !== stage || !enabled || mode === 'auto_only' || window.__wpPaused || !e.deltaY || e.defaultPrevented) return;
       e.preventDefault();
       onWheel(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? H : 1), cam);
     }, { passive: false });
@@ -118,5 +120,5 @@
     }
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) stage.addEventListener(type, track, { passive: false });
   }
-  window.__haloCam = { configure, setGeometry, isManualActive, getState, onWheel, onPointerMove, onPinch, onDrag, reset, step, bind };
+  window.__haloCam = { normalizeMode, configure, setGeometry, isManualActive, getState, onWheel, onPointerMove, onPinch, onDrag, reset, step, bind };
 })();

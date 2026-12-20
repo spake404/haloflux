@@ -256,11 +256,10 @@ const easeO = t => 1 - Math.pow(1 - t, 3);
 // [key, label, min, max, step, group, rebuild]
 const PARAMS = [
   ['tempo', '整体节拍速度', 0.4, 2.5, 0.05, '全局'],
-  ['camera', '运镜开关 (0关 1开)', 0, 1, 1, '全局'],
-  ['camZoom', '自动运镜推近幅度', 0, 2, 0.05, '全局'],
-  ['camManualZoom', '手动缩放倍率', 1, 3, 0.05, '手动运镜'],
-  ['camPan', '手动平移幅度', 0.2, 2, 0.05, '手动运镜'],
-  ['camSmooth', '手动跟手平滑度', 0.2, 1, 0.05, '手动运镜'],
+  ['camZoom', '运镜幅度', 0, 2, 0.05, '全局'],
+  ['camManualZoom', '手动缩放倍率', 1, 3, 0.05, '全局'],
+  ['camPan', '手动平移幅度', 0.2, 2, 0.05, '全局'],
+  ['camSmooth', '手动跟手平滑度', 0.2, 1, 0.05, '全局'],
   ['glow', '柔光层强度', 0, 1.5, 0.05, '全局'],
   ['scan', '扫描线 (0关 1开)', 0, 1, 1, '全局'],
 
@@ -320,7 +319,7 @@ const PARAMS = [
 ];
 const BASE = {
   audioReact: 1, audioSens: 1, audioSpectrum: 1, audioStyle: 'balanced',
-  tempo: 1, camera: 1, camZoom: 1, camMode: 'auto', camManualZoom: 1.2, camPan: 1, camSmooth: 0.55, glow: 1, scan: 0,
+  tempo: 1, camera: 1, camZoom: 1, camMode: 'hybrid', camManualZoom: 1.2, camPan: 1, camSmooth: 0.55, glow: 1, scan: 0,
   ringSpeed: 1, ringPause: 1, ringWidth: 1, rimBright: 1, rimWidth: 1, dataFlicker: 1,
   webBright: 1, webPulseBase: 0.15, webPulseAmp: 0.85, webSpin: 1,
   runnerCount: 336, runnerBright: 1, runnerWidth: 1, runnerSpeed: 1, runnerVariety: 1,
@@ -1958,7 +1957,16 @@ function lsGet() { try { return JSON.parse(localStorage.getItem(LS_KEY) || 'null
 function lsSet(v) { try { localStorage.setItem(LS_KEY, JSON.stringify(v)); } catch (e) {} }
 function saveCfg() { lsSet({ preset: curPreset, values: { ...C } }); }
 const MINE_KEY = LS_KEY.replace('cfg', 'mine');
-try { const m = JSON.parse(localStorage.getItem(MINE_KEY) || 'null'); if (m) PRESETS.MINE = { ...BASE, ...(BAKED_MINE || {}), ...m }; } catch (e) {}
+try {
+  const m = JSON.parse(localStorage.getItem(MINE_KEY) || 'null');
+  if (m) {
+    PRESETS.MINE = { ...BASE, ...(BAKED_MINE || {}), ...m };
+    if (m.camMode === 'auto') {
+      PRESETS.MINE.camMode = m.camMode = 'hybrid';
+      localStorage.setItem(MINE_KEY, JSON.stringify(m));
+    }
+  }
+} catch (e) {}
 
 const rebuildQ = new Set();
 let rebuildT;
@@ -1971,7 +1979,7 @@ function applyRebuilds() {
   rebuildQ.clear();
 }
 function setParam(k, v, silent) {
-  C[k] = v;
+  C[k] = k === 'camMode' ? manualCam.normalizeMode(v) : v;
   if (k === 'camera' || k === 'camMode' || k === 'camManualZoom' || k === 'camPan' || k === 'camSmooth') configureCamera();
   if (k.startsWith('audio')) window.__haloAudio.configure({
     enabled: C.audioReact, sensitivity: C.audioSens, spectrum: C.audioSpectrum, style: C.audioStyle
@@ -2059,9 +2067,9 @@ panel.innerHTML = `
       </div>
     </details>
     ${groups.map((g, gi) => `<details ${gi < 2 ? 'open' : ''}><summary>${g}</summary>
-    ${g === '手动运镜' ? `<select id="camMode" aria-label="运镜模式">
-      <option value="auto">智能自动（滚轮接管，30秒回自动）</option><option value="manual">纯手动运镜</option>
-    </select><div class="crow"><button id="camReset" type="button">复位镜头</button><span>V 切换模式 · R 复位</span></div>` : ''}${
+    ${g === '全局' ? `<div class="crow"><label for="camMode">运镜模式</label><select id="camMode">
+      <option value="hybrid">自动+手动</option><option value="auto_only">自动运镜</option><option value="manual">手动运镜（不会自动恢复）</option>
+    </select></div><div class="crow"><button id="camReset" type="button">复位镜头</button><span>V 切换模式 · R 复位</span></div>` : ''}${
     PARAMS.filter(p => p[5] === g).map(p => `<div class="row" data-k="${p[0]}"><label title="${p[1]}">${p[1]}</label>
       <input type="range" min="${p[2]}" max="${p[3]}" step="${p[4]}"><input type="number" min="${p[2]}" max="${p[3]}" step="${p[4]}"></div>`).join('')
   }</details>`).join('')}</div>
@@ -2087,17 +2095,27 @@ function syncModelColorPanel() {
   });
 }
 const modeSelect = panel.querySelector('#camMode');
-modeSelect.onchange = () => setParam('camMode', modeSelect.value);
+modeSelect.onchange = () => {
+  setParam('camMode', modeSelect.value);
+  syncPanel();
+  modeSelect.blur();
+};
 panel.querySelector('#camReset').onclick = () => manualCam.reset(cam);
 manualCam.bind(stage, cam, {
   touch: true,
-  toggleMode() { setParam('camMode', C.camMode === 'auto' ? 'manual' : 'auto'); syncPanel(); }
+  toggleMode() {
+    setParam('camMode', { hybrid: 'auto_only', auto_only: 'manual', manual: 'hybrid' }[C.camMode]);
+    syncPanel();
+  }
 });
 function syncPanel() {
   modeSelect.value = C.camMode;
   syncAudioPanel();
   panel.querySelectorAll('.row').forEach(r => {
     const k = r.dataset.k, v = C[k];
+    if (k === 'camZoom') r.style.display = C.camMode === 'manual' ? 'none' : '';
+    if (k === 'camManualZoom') r.style.display = C.camMode === 'manual' ? '' : 'none';
+    if (k === 'camPan' || k === 'camSmooth') r.style.display = C.camMode === 'auto_only' ? 'none' : '';
     r.children[1].value = v; r.children[2].value = v;
     r.classList.toggle('chg', Math.abs(v - PRESETS[curPreset][k]) > 1e-9);
   });
@@ -2172,10 +2190,13 @@ document.addEventListener('keydown', e => {
 (function initCfg() {
   const q = (new URLSearchParams(location.search).get('preset') || '').toUpperCase();
   const saved = lsGet();
+  if (saved?.values?.camMode === 'auto') { saved.values.camMode = 'hybrid'; lsSet(saved); }
   const name = PRESETS[q] ? q : saved && PRESETS[saved.preset] ? saved.preset : PRESETS.MINE ? 'MINE' : 'B';
   curPreset = name;
   const src = saved && saved.preset === name ? { ...PRESETS[name], ...saved.values } : PRESETS[name];
   for (const k in PRESETS[name]) setParam(k, src[k], true);
+  const mode = new URLSearchParams(location.search).get('camMode');
+  if (mode) setParam('camMode', mode, true);
   if (location.hash === '#console') panel.classList.add('open');
   syncPanel();
 })();

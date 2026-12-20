@@ -232,7 +232,6 @@ const easeO = t => 1 - Math.pow(1 - t, 3);
 // [key, label, min, max, step, group, rebuild]
 const PARAMS = [
   ['tempo', '整体节拍速度', 0.4, 2.5, 0.05, '全局'],
-  ['camera', '运镜开关 (0关 1开)', 0, 1, 1, '全局'],
   ['camZoom', '运镜推近幅度', 0, 2, 0.05, '全局'],
   ['glow', '柔光层强度', 0, 1.5, 0.05, '全局'],
   ['scan', '扫描线 (0关 1开)', 0, 1, 1, '全局'],
@@ -293,7 +292,7 @@ const PARAMS = [
 ];
 const BASE = {
   audioReact: 1, audioSens: 1, audioSpectrum: 1, audioStyle: 'balanced',
-  tempo: 1, camera: 1, camZoom: 1, camMode: 'auto', camManualZoom: 1.2, camPan: 1, camSmooth: 0.55, glow: 1, scan: 0,
+  tempo: 1, camera: 1, camZoom: 1, camMode: 'hybrid', camManualZoom: 1.2, camPan: 1, camSmooth: 0.55, glow: 1, scan: 0,
   ringSpeed: 1, ringPause: 1, ringWidth: 1, rimBright: 1, rimWidth: 1, dataFlicker: 1,
   webBright: 1, webPulseBase: 0.15, webPulseAmp: 0.85, webSpin: 1,
   runnerCount: 336, runnerBright: 1, runnerWidth: 1, runnerSpeed: 1, runnerVariety: 1,
@@ -1934,7 +1933,16 @@ function lsGet() { try { return JSON.parse(localStorage.getItem(LS_KEY) || 'null
 function lsSet(v) { try { localStorage.setItem(LS_KEY, JSON.stringify(v)); } catch (e) {} }
 function saveCfg() { lsSet({ preset: curPreset, values: { ...C } }); }
 const MINE_KEY = LS_KEY.replace('cfg', 'mine');
-try { const m = JSON.parse(localStorage.getItem(MINE_KEY) || 'null'); if (m) PRESETS.MINE = { ...BASE, ...(BAKED_MINE || {}), ...m }; } catch (e) {}
+try {
+  const m = JSON.parse(localStorage.getItem(MINE_KEY) || 'null');
+  if (m) {
+    PRESETS.MINE = { ...BASE, ...(BAKED_MINE || {}), ...m };
+    if (m.camMode === 'auto') {
+      PRESETS.MINE.camMode = m.camMode = 'hybrid';
+      localStorage.setItem(MINE_KEY, JSON.stringify(m));
+    }
+  }
+} catch (e) {}
 
 const rebuildQ = new Set();
 let rebuildT;
@@ -1948,7 +1956,7 @@ function applyRebuilds() {
 }
 function setParam(k, v, silent) {
   if (C[k] === v) return;
-  C[k] = v;
+  C[k] = k === 'camMode' ? manualCam.normalizeMode(v) : v;
   if (k === 'camera' || k === 'camMode' || k === 'camManualZoom' || k === 'camPan' || k === 'camSmooth') configureCamera();
   if (k.startsWith('audio')) window.__haloAudio.configure({
     enabled: C.audioReact, sensitivity: C.audioSens, spectrum: C.audioSpectrum, style: C.audioStyle
@@ -1983,6 +1991,7 @@ function syncPanel() {
 (function initCfg() {
   const q = (new URLSearchParams(location.search).get('preset') || '').toUpperCase();
   const saved = lsGet();
+  if (saved?.values?.camMode === 'auto') { saved.values.camMode = 'hybrid'; lsSet(saved); }
   const name = PRESETS[q] ? q : saved && PRESETS[saved.preset] ? saved.preset : PRESETS.MINE ? 'MINE' : 'B';
   curPreset = name;
   const src = saved && saved.preset === name ? { ...PRESETS[name], ...saved.values } : PRESETS[name];

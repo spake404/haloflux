@@ -1,6 +1,3 @@
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { createInterface } from 'node:readline';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -501,9 +498,6 @@ setInterval(() => {
 }, 1000);
 
 const wheelClients = new Set();
-const bridgeExe = fileURLToPath(new URL('./wheel-bridge.exe', import.meta.url));
-let bridge, retries = 0, stopping = false;
-
 function broadcastWheel({ dy, x, y }) {
   const frame = `data: ${JSON.stringify({ dy, x, y })}\n\n`;
   for (const client of wheelClients) {
@@ -511,28 +505,6 @@ function broadcastWheel({ dy, x, y }) {
   }
 }
 
-function startBridge() {
-  if (stopping || process.platform !== 'win32' || !fs.existsSync(bridgeExe)) return;
-  bridge = spawn(bridgeExe, [String(process.pid)], {
-    windowsHide: true, stdio: ['ignore', 'pipe', 'ignore']
-  });
-  const lines = createInterface({ input: bridge.stdout });
-  lines.on('line', line => {
-    let event;
-    try { event = JSON.parse(line); } catch { return; }
-    if (event && [event.dy, event.x, event.y].every(Number.isFinite)) broadcastWheel(event);
-  });
-  bridge.on('error', err => console.warn('Wheel bridge unavailable:', err.message));
-  bridge.once('close', () => {
-    bridge = null;
-    if (!stopping && retries++ < 5) setTimeout(startBridge, 5000);
-  });
-}
-
-process.on('exit', () => {
-  stopping = true;
-  bridge?.kill();
-});
 process.once('SIGINT', () => process.exit(0));
 process.once('SIGTERM', () => process.exit(0));
 
@@ -627,6 +599,5 @@ server.on('error', (err) => {
 });
 
 server.listen(PORT, HOST, () => {
-  startBridge();
   console.log(`HALOFLUX Magpie telemetry listening on http://${HOST}:${PORT}`);
 });

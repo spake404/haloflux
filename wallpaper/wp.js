@@ -20,9 +20,9 @@
     glow: 1.1,
     ringSpeed: 0.6,
     beamGlow: 2.6,
-    camera: true,
+    camera: typeof C === 'undefined' || C.camera !== 0,
     camZoom: 1,
-    camMode: 'auto',
+    camMode: 'hybrid',
     camManualZoom: 1.2,
     camPan: 1,
     camSmooth: 0.55,
@@ -63,7 +63,7 @@
   for (const key of ['audioReact', 'audioSpectrum']) {
     if (query.has(key)) P[key] = !['false', '0'].includes(query.get(key));
   }
-  if (query.get('camMode') === 'manual') P.camMode = 'manual';
+  if (query.has('camMode')) P.camMode = window.__haloCam.normalizeMode(query.get('camMode'));
   for (const key of ['camManualZoom', 'camPan', 'camSmooth']) {
     if (query.has(key)) P[key] = num(Number(query.get(key)), DEFAULTS[key]);
   }
@@ -258,8 +258,8 @@
       if (props.glow) { P.glow = num(props.glow.value, DEFAULTS.glow); dirtyParams = true; }
       if (props.ringspeed) { P.ringSpeed = num(props.ringspeed.value, DEFAULTS.ringSpeed); dirtyParams = true; }
       if (props.beamglow) { P.beamGlow = num(props.beamglow.value, DEFAULTS.beamGlow); dirtyParams = true; }
-      if (props.camera) { P.camera = props.camera.value !== false; dirtyParams = true; }
-      if (props.cam_mode) { P.camMode = props.cam_mode.value === 'manual' ? 'manual' : 'auto'; dirtyParams = true; }
+      if (props.camera) { P.camera = ![false, 0].includes(props.camera.value); dirtyParams = true; }
+      if (props.cam_mode) { P.camMode = window.__haloCam.normalizeMode(props.cam_mode.value); dirtyParams = true; }
       if (props.cam_manual_zoom) { P.camManualZoom = num(props.cam_manual_zoom.value, DEFAULTS.camManualZoom); dirtyParams = true; }
       if (props.cam_pan) { P.camPan = num(props.cam_pan.value, DEFAULTS.camPan); dirtyParams = true; }
       if (props.cam_smooth) { P.camSmooth = num(props.cam_smooth.value, DEFAULTS.camSmooth); dirtyParams = true; }

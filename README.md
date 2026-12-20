@@ -23,7 +23,7 @@
 
 ## 快速安装（Wallpaper Engine 版）
 
-**环境要求**：Windows + Wallpaper Engine + Node.js + 本机运行的 Magpie。
+**环境要求**：Windows + Wallpaper Engine + 本机运行的 Magpie。安装脚本使用 Windows 自带的 .NET Framework 编译器生成无窗口的 `haloflux-daemon.exe`，由同一个进程采集统计并转发桌面滚轮。仅在缺少编译器时需要 Node.js，此时不支持桌面滚轮。
 
 1. 前往 [Releases](https://github.com/spake404/haloflux/releases/latest) 下载 `HALOFLUX-Magpie-Wallpaper-Engine-*.zip` 并解压。
 2. 在解压目录运行：
@@ -39,11 +39,12 @@ pwsh -NoProfile -File .\install-wallpaper.ps1
 <details>
 <summary>手动安装 / 壁纸可调属性</summary>
 
-- **手动安装**：将 `wallpaper/` 复制为 `<Wallpaper Engine>\projects\myprojects\HALOFLUX`，启动采集器 `node .\wallpaper\magpie-telemetry.mjs`，重启 Wallpaper Engine 后在「已安装」中应用。
+- **手动安装（Node.js 回退方案）**：将 `wallpaper/` 复制为 `<Wallpaper Engine>\projects\myprojects\HALOFLUX`，启动采集器 `node .\wallpaper\magpie-telemetry.mjs`，重启 Wallpaper Engine 后在「已安装」中应用。
 - **壁纸属性**：
   - **Magpie 遥测**：启用开关、中英文切换、请求脉冲开关、底部任务栏避让（`0–120px`）、流量热力图区间（15m / 30m / 1h / 2h / 6h）、模型活跃矩阵区间（6h / 12h / 24h）。
   - **模型光环染色**：总开关 + 4 个原生取色器（`GPT` / `Gemini` / `Claude` / `Grok`）。
-  - **视觉与音频**：视觉预设、整体节拍、自动运镜、扫描线质感（默认关闭）、背景音乐开关与音量。
+  - **运镜模式**：「自动+手动」默认自动巡航，滚轮或双指缩放后接管，30 秒不缩放即恢复。「自动运镜」忽略手动输入。「手动运镜（不会自动恢复）」保持手动。网页版按 V 切换模式，按 R 或中键复位。
+  - **视觉与音频**：视觉预设、整体节拍、运镜模式、扫描线质感（默认关闭）、背景音乐开关与音量。
 
 </details>
 
@@ -67,7 +68,7 @@ file:///.../lab.html?magpie=1&lang=zh&modelColor=1&trafficMin=60&matrixHours=12
 
 ## 本地数据与隐私
 
-本机采集器（`wallpaper/magpie-telemetry.mjs`）仅以只读方式解析 `~/.config/magpie/usage.jsonl`，并在 `127.0.0.1:17425` 提供统计摘要。数据完全留在本地，不上传任何云端；接口无鉴权，请勿对外网暴露。
+本机采集器仅以只读方式解析 `~/.config/magpie/usage.jsonl`，并在 `127.0.0.1:17425` 提供统计摘要。数据完全留在本地，不上传任何云端；接口无鉴权，请勿对外网暴露。
 
 ## 致谢与许可证
 
@@ -96,7 +97,7 @@ A noncommercial fork of [HALOFLUX by Ryder191](https://github.com/Ryder191/halof
 
 ### Quick Start (Wallpaper Engine)
 
-**Requirements**: Windows, Wallpaper Engine, Node.js, and Magpie on the same machine.
+**Requirements**: Windows, Wallpaper Engine, and Magpie on the same machine. The installer uses the Windows .NET Framework compiler to build a single windowless process, `haloflux-daemon.exe`, for telemetry and desktop wheel input. Only the fallback for machines without the compiler requires Node.js. It provides telemetry without desktop wheel input.
 
 1. Download `HALOFLUX-Magpie-Wallpaper-Engine-*.zip` from [Releases](https://github.com/spake404/haloflux/releases/latest) and extract it.
 2. Run in the extracted folder:
@@ -112,11 +113,12 @@ The script copies the project into Wallpaper Engine, starts the local collector,
 <details>
 <summary>Manual Install & Properties</summary>
 
-- **Manual install**: Copy `wallpaper/` to `<Wallpaper Engine>\projects\myprojects\HALOFLUX`, run `node .\wallpaper\magpie-telemetry.mjs`, then restart Wallpaper Engine and apply `HALOFLUX`.
+- **Manual install (Node.js fallback)**: Copy `wallpaper/` to `<Wallpaper Engine>\projects\myprojects\HALOFLUX`, run `node .\wallpaper\magpie-telemetry.mjs`, then restart Wallpaper Engine and apply `HALOFLUX`.
 - **Properties**:
   - **Magpie Telemetry**: Enable toggle, language (`zh`/`en`), request pulse toggle, taskbar clearance (`0–120px`), traffic window (`15m`/`30m`/`1h`/`2h`/`6h`), model matrix window (`6h`/`12h`/`24h`).
   - **Model Halo Tinting**: Master toggle + 4 native color pickers (`GPT` / `Gemini` / `Claude` / `Grok`).
-  - **Visual & Audio**: Visual preset, tempo, auto-camera, scanlines (off by default), and BGM controls.
+  - **Camera mode**: Hybrid starts in automatic mode and returns to it 30 seconds after the last wheel or pinch zoom. Automatic ignores manual input. Manual stays active until you switch modes. In the browser, press V to cycle modes and R or the middle mouse button to reset.
+  - **Visual & Audio**: Visual preset, tempo, camera mode, scanlines (off by default), and BGM controls.
 
 </details>
 
@@ -140,7 +142,7 @@ file:///.../lab.html?magpie=1&lang=en&modelColor=1&trafficMin=60&matrixHours=12
 
 ### Local Data & Privacy
 
-`wallpaper/magpie-telemetry.mjs` reads `~/.config/magpie/usage.jsonl` in read-only mode and serves summaries on `127.0.0.1:17425`. Everything stays local; do not expose this unauthenticated port externally.
+The local collector reads `~/.config/magpie/usage.jsonl` in read-only mode and serves summaries on `127.0.0.1:17425`. Everything stays local; do not expose this unauthenticated port externally.
 
 ### Credits & License
 
