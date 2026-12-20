@@ -1394,7 +1394,11 @@ function renderSlot(s) {
 function rimW() { return Math.max(3, (RO - R) * 0.065 * C.rimWidth); }
 function drawRing(dt) {
   const breath = 1 + .0025 * audioDrive * A.beatPulse;
-  const band = RO - R;
+  const band = RO - R, RB = rimW();
+  const maxTick = Math.min(band * .27, RB * 3.3);
+  const spectrum = C.audioReact > 0 && C.audioSpectrum > 0 && A.activity > .01;
+  // Map the cached card margins from RB to maxTick as the spectrum fades in.
+  const inset = spectrum ? A.activity * (maxTick - RB) / (1 - 2 * RB / band) : 0;
   S.globalCompositeOperation = 'source-over';
   S.save(); S.translate(cx, cy); S.scale(breath, breath);
   S.imageSmoothingEnabled = true;
@@ -1422,8 +1426,8 @@ function drawRing(dt) {
     const img = (effScale >= 2.2 || !s.cLo) ? s.c : s.cLo;
     S.save(); S.rotate(A);
     const hh = s.hpx + 2;
-    S.drawImage(img, R, -hh / 2, band, hh);
-    if (s.flash > 0.02) { S.globalCompositeOperation = 'lighter'; S.globalAlpha = s.flash; S.drawImage(img, R, -hh / 2, band, hh); S.globalAlpha = 1; S.globalCompositeOperation = 'source-over'; }
+    S.drawImage(img, R + inset, -hh / 2, band - 2 * inset, hh);
+    if (s.flash > 0.02) { S.globalCompositeOperation = 'lighter'; S.globalAlpha = s.flash; S.drawImage(img, R + inset, -hh / 2, band - 2 * inset, hh); S.globalAlpha = 1; S.globalCompositeOperation = 'source-over'; }
     S.restore();
   }
   // rulers & rim bands (all rotate with the ring)
@@ -1431,15 +1435,12 @@ function drawRing(dt) {
     const n0 = Math.floor((-thV - 0.05 - ringRot) / step), n1 = Math.ceil((thV + 0.05 - ringRot) / step);
     for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n, a); }
   };
-  const RB = rimW();
   const pal = activeHaloPalette();
   const rimCol = pal ? pal.rim : '232,235,242';
   const rimBoost = halo.active ? (1 + halo.outBright * 0.35) : 1;
   // inner + outer rim bands: Nyquist-safe angular step prevents moire beating while keeping technical ticks
   const minRimStep = 2.2 / Math.max(200, R);
   const rimStep = Math.max(minRimStep, (0.24 / Math.max(0.3, C.rimDensity)) * Math.PI / 180);
-  const spectrum = C.audioReact > 0 && C.audioSpectrum > 0 && A.activity > .01;
-  const maxTick = Math.min(band * .21, RB * 2.1);
   S.beginPath();
   tick(rimStep, (ca, sa, n, a) => {
     const major = n % 6 === 0;
@@ -1450,9 +1451,9 @@ function drawRing(dt) {
     if (spectrum) {
       const u = Math.min(1, Math.abs(a) / Math.max(.01, thV));
       const vL = window.__haloAudio.sampleRim(u, 0), vR = window.__haloAudio.sampleRim(u, 1);
-      const floor = major ? .26 : .16;
-      const dynI = Math.min(maxTick, RB * (floor + 1.45 * audioDrive * vL * (.86 + .14 * hi)));
-      const dynO = Math.min(maxTick, RB * (floor + 1.45 * audioDrive * vR * (.86 + .14 * ho)));
+      const floor = major ? .22 : .14;
+      const dynI = Math.min(maxTick, RB * (floor + 2.45 * audioDrive * Math.pow(vL, .88) * (.88 + .12 * hi)));
+      const dynO = Math.min(maxTick, RB * (floor + 2.45 * audioDrive * Math.pow(vR, .88) * (.88 + .12 * ho)));
       li += (dynI - baseI) * A.activity;
       lo += (dynO - baseO) * A.activity;
     }

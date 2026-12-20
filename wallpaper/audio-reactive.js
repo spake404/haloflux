@@ -15,6 +15,10 @@
     beat: false, beatStrength: 0, beatPulse: 0, bins: bands(), binsL: bands(), binsR: bands(), source: 'none'
   };
   const raw = bands(), left = bands(), right = bands(), previous = bands();
+  const srcPos = Array.from({ length: 64 }, (_, i) => Math.pow(i / 63, 1.08) * 43);
+  const tilt = Array.from({ length: 64 }, (_, i) => 1 + 1.55 * Math.pow(i / 63, 1.15));
+  const mix = (a, b, t) => a + (b - a) * t;
+  let peakLow = .035, peakMid = .025, peakHigh = .020;
   let wallpaperTTL = 0, peak = .05, baseline = 0, cooldown = 0;
   let bgm, capture, request = 0;
   const listeners = new Set();
@@ -34,8 +38,9 @@
   function ingestWallpaperAudio(arr) {
     if (window.__wpPaused || !arr || arr.length < 128) return;
     for (let i = 0; i < 64; i++) {
-      left[i] = clamp(arr[i]);
-      right[i] = clamp(arr[i + 64]);
+      const pos = srcPos[i], j = Math.floor(pos), k = Math.min(j + 1, 43);
+      left[i] = mix(clamp(arr[j]), clamp(arr[k]), pos - j);
+      right[i] = mix(clamp(arr[j + 64]), clamp(arr[k + 64]), pos - j);
     }
     wallpaperTTL = .18; // Expire stale samples when callbacks cease.
   }
@@ -48,7 +53,7 @@
     node.connect(fft); // Terminal analysis branch. Never monitor a capture.
     const data = new Uint8Array(fft.frequencyBinCount);
     const edges = Array.from({ length: 65 }, (_, i) =>
-      Math.min(data.length - 1, Math.max(1, Math.round(35 * Math.pow(400, i / 64) * fft.fftSize / ctx.sampleRate))));
+      Math.min(data.length - 1, Math.max(1, Math.round(40 * Math.pow(200, i / 64) * fft.fftSize / ctx.sampleRate))));
     return function read() {
       fft.getByteFrequencyData(data);
       for (let i = 0; i < 64; i++) {
@@ -127,31 +132,42 @@
       for (let i = 0; i < 64; i++) raw[i] = (left[i] + right[i]) * .5;
     } else bgm.read();
 
-    let loudest = 0;
-    for (let i = 0; i < 64; i++) loudest = Math.max(loudest, raw[i]);
-    peak = Math.max(.035, loudest, peak * Math.exp(-dt / 3.5));
+    const decay = Math.exp(-dt / 3.5);
+    let lowMax = 0, midMax = 0, highMax = 0;
+    for (let i = 0; i < 16; i++) lowMax = Math.max(lowMax, raw[i]);
+    for (let i = 16; i < 42; i++) midMax = Math.max(midMax, raw[i]);
+    for (let i = 42; i < 64; i++) highMax = Math.max(highMax, raw[i]);
+    const loudest = Math.max(lowMax, midMax, highMax);
+    peak = Math.max(.035, loudest, peak * decay);
+    peakLow = Math.max(.035, lowMax, peakLow * decay);
+    peakMid = Math.max(.025, midMax, peakMid * decay);
+    peakHigh = Math.max(.020, highMax, peakHigh * decay);
     s.active = s.enabled && loudest > .015;
     s.activity = !s.enabled ? 0 : s.active ? 1 - (1 - s.activity) * Math.exp(-dt / .12) : Math.max(0, s.activity - dt / 2);
     const attack = 1 - Math.exp(-dt / .038), release = 1 - Math.exp(-dt / .19);
-    const gain = 1.4 * s.sensitivity / peak;
     const stereo = s.enabled && mode === 'wallpaper';
-    const level = x => Math.tanh(Math.max(0, x - .015) * gain);
+    const level = (x, gain) => Math.tanh(Math.max(0, x - .010) * gain);
     const smooth = (b, x) => b + (x - b) * (x > b ? attack : release);
     let bass = 0, mid = 0, high = 0, flux = 0;
     for (let i = 0; i < 64; i++) {
-      const value = level(raw[i]);
+      // Interpolate regional peaks between their centers to avoid gain steps.
+      const regional = i < 29 ? mix(peakLow, peakMid, Math.max(0, i - 8) / 21)
+                              : mix(peakMid, peakHigh, Math.min(24, i - 29) / 24);
+      const refPeak = .42 * peak + .58 * regional;
+      const gain = tilt[i] * (1.45 * s.sensitivity / refPeak);
+      const value = level(raw[i], gain);
       if (i < 16) flux += Math.max(0, value - previous[i]) ** 2;
       previous[i] = value;
       const b = s.bins[i] = smooth(s.bins[i], value);
-      s.binsL[i] = smooth(s.binsL[i], stereo ? level(left[i]) : value);
-      s.binsR[i] = smooth(s.binsR[i], stereo ? level(right[i]) : value);
+      s.binsL[i] = smooth(s.binsL[i], stereo ? level(left[i], gain) : value);
+      s.binsR[i] = smooth(s.binsR[i], stereo ? level(right[i], gain) : value);
       if (i < 16) bass += b * b;
-      else if (i < 44) mid += b * b;
+      else if (i < 42) mid += b * b;
       else high += b * b;
     }
     s.bass = Math.sqrt(bass / 16);
-    s.mid = Math.sqrt(mid / 28);
-    s.high = Math.sqrt(high / 20);
+    s.mid = Math.sqrt(mid / 26);
+    s.high = Math.sqrt(high / 22);
     s.energy = Math.sqrt((bass + mid + high) / 64);
     flux = Math.sqrt(flux / 16);
     cooldown -= dt;
