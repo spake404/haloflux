@@ -36,16 +36,27 @@ Copy-Item -Path (Join-Path $srcDir '*') -Destination $targetDir -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $targetDir -Force
 Write-Output "Installed wallpaper files to: $targetDir"
 
-$telemetryScript = Join-Path $targetDir 'magpie-telemetry.mjs'
 $vbsLauncher = Join-Path $targetDir 'start-telemetry.vbs'
-$nodePath = (Get-Command node -ErrorAction Stop).Source
+$wscriptPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+$launcherArgs = '//B //Nologo "{0}"' -f $vbsLauncher
 
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $taskName = 'HALOFLUX_MagpieTelemetry'
 $taskRegistered = $false
+if (Get-Command Stop-ScheduledTask -ErrorAction SilentlyContinue) {
+  Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+}
+$existing = Get-CimInstance Win32_Process -Filter "Name='wscript.exe' OR Name='node.exe'" |
+  Where-Object {
+    ($_.Name -eq 'wscript.exe' -and $_.CommandLine -like '*start-telemetry.vbs*') -or
+    ($_.Name -eq 'node.exe' -and $_.CommandLine -like '*magpie-telemetry.mjs*')
+  }
+foreach ($proc in $existing) {
+  Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+}
+
 try {
-  $wscriptPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
-  $action = New-ScheduledTaskAction -Execute $wscriptPath -Argument "//B //Nologo `"$vbsLauncher`"" -WorkingDirectory $targetDir
+  $action = New-ScheduledTaskAction -Execute $wscriptPath -Argument $launcherArgs -WorkingDirectory $targetDir
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
   $trigger.Delay = 'PT10S'
   $settings = New-ScheduledTaskSettingsSet `
@@ -62,22 +73,33 @@ try {
   $taskRegistered = $true
   Write-Output "Registered scheduled task: $taskName -> $wscriptPath //B //Nologo `"$vbsLauncher`" (logon +10s, hidden)"
 } catch {
-  $runValue = "wscript.exe `"$vbsLauncher`""
+  $runValue = "wscript.exe $launcherArgs"
   Set-ItemProperty -Path $runKey -Name $taskName -Value $runValue
   Write-Output "Scheduled task unavailable ($($_.Exception.Message)); fell back to HKCU Run -> $runValue"
 }
 
-$existingNode = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-  Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -like '*magpie-telemetry.mjs*' }
-foreach ($proc in $existingNode) {
-  Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+if ($taskRegistered) {
+  Start-ScheduledTask -TaskName $taskName
+} else {
+  Start-Process -FilePath $wscriptPath -ArgumentList $launcherArgs -WorkingDirectory $targetDir -WindowStyle Hidden
 }
 
-Start-Process -FilePath $nodePath -ArgumentList @("`"$telemetryScript`"") -WorkingDirectory $targetDir -WindowStyle Hidden
-Start-Sleep -Seconds 2
-
-$health = Invoke-RestMethod -Uri 'http://127.0.0.1:17425/api/magpie/stats' -TimeoutSec 5
-Write-Output ("Telemetry online: requestsToday=$($health.today.requests), tokensToday=$($health.today.total), models=$($health.models.Count)")
+$timer = [System.Diagnostics.Stopwatch]::StartNew()
+do {
+  Start-Sleep -Milliseconds 500
+  try {
+    $health = Invoke-RestMethod -Uri 'http://127.0.0.1:17425/api/magpie/stats' -TimeoutSec 1
+    $collector = Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+      Where-Object { $_.CommandLine -like '*magpie-telemetry.mjs*' } | Select-Object -First 1
+    if ($collector -and $health.today) { break }
+  } catch {
+    $lastFailure = $_.Exception.Message
+  }
+} while ($timer.Elapsed.TotalSeconds -lt 6)
+if (-not ($collector -and $health.today)) {
+  throw "Telemetry did not become ready on port 17425. $lastFailure"
+}
+Write-Output "Telemetry online: node.exe PID=$($collector.ProcessId), requestsToday=$($health.today.requests), tokensToday=$($health.today.total), models=$($health.models.Count)"
 
 $weExe = Join-Path $weRoot 'wallpaper64.exe'
 $projFile = Join-Path $targetDir 'project.json'

@@ -8,4 +8,5 @@ If fso.FileExists(pfNode) Then
   nodeExe = """" & pfNode & """"
 End If
 shell.CurrentDirectory = scriptDir
-shell.Run nodeExe & " """ & telemetryScript & """", 0, False
+rc = shell.Run(nodeExe & " """ & telemetryScript & """", 0, True)
+WScript.Quit rc

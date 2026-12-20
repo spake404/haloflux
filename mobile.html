@@ -258,6 +258,7 @@ const PARAMS = [
   ['tempo', '整体节拍速度', 0.4, 2.5, 0.05, '全局'],
   ['camera', '运镜开关 (0关 1开)', 0, 1, 1, '全局'],
   ['camZoom', '自动运镜推近幅度', 0, 2, 0.05, '全局'],
+  ['camManualZoom', '手动缩放倍率', 1, 3, 0.05, '手动运镜'],
   ['camPan', '手动平移幅度', 0.2, 2, 0.05, '手动运镜'],
   ['camSmooth', '手动跟手平滑度', 0.2, 1, 0.05, '手动运镜'],
   ['glow', '柔光层强度', 0, 1.5, 0.05, '全局'],
@@ -319,7 +320,7 @@ const PARAMS = [
 ];
 const BASE = {
   audioReact: 1, audioSens: 1, audioSpectrum: 1, audioStyle: 'balanced',
-  tempo: 1, camera: 1, camZoom: 1, camMode: 'auto', camPan: 1, camSmooth: 0.55, glow: 1, scan: 0,
+  tempo: 1, camera: 1, camZoom: 1, camMode: 'auto', camManualZoom: 1.2, camPan: 1, camSmooth: 0.55, glow: 1, scan: 0,
   ringSpeed: 1, ringPause: 1, ringWidth: 1, rimBright: 1, rimWidth: 1, dataFlicker: 1,
   webBright: 1, webPulseBase: 0.15, webPulseAmp: 0.85, webSpin: 1,
   runnerCount: 336, runnerBright: 1, runnerWidth: 1, runnerSpeed: 1, runnerVariety: 1,
@@ -553,7 +554,10 @@ function onBeat(strength = 1) {
 const cam = { x: 0, y: 0, z: 1 };
 const manualCam = window.__haloCam;
 function configureCamera() {
-  manualCam.configure({ enabled: C.camera, mode: C.camMode, pan: C.camPan, smooth: C.camSmooth }, cam);
+  manualCam.configure({
+    enabled: C.camera, mode: C.camMode, pan: C.camPan, smooth: C.camSmooth,
+    manualZoom: C.camMode === 'manual' ? C.camManualZoom : undefined
+  }, cam);
 }
 configureCamera();
 let lanePad = 0, returnMargin = 0;
@@ -1421,16 +1425,48 @@ function rimW() { return Math.max(3, (RO - R) * 0.065 * C.rimWidth); }
 function drawRing(dt) {
   const breath = 1 + .0025 * audioDrive * A.beatPulse;
   const band = RO - R, RB = rimW();
-  const maxTick = Math.min(band * .27, RB * 3.3);
+  const maxTick = Math.min(band * 0.145, RB * 1.55);
   const spectrum = C.audioReact > 0 && C.audioSpectrum > 0 && A.activity > .01;
-  // Map the cached card margins from RB to maxTick as the spectrum fades in.
-  const inset = spectrum ? A.activity * (maxTick - RB) / (1 - 2 * RB / band) : 0;
   S.globalCompositeOperation = 'source-over';
   S.save(); S.translate(cx, cy); S.scale(breath, breath);
   S.imageSmoothingEnabled = true;
   if ('imageSmoothingQuality' in S) S.imageSmoothingQuality = 'high';
   S.beginPath(); S.arc(0, 0, RO, 0, TAU); S.arc(0, 0, R, 0, TAU, true);
   S.fillStyle = '#040506'; S.fill('evenodd');
+  // Paint stereo ticks behind the cards, then frame them with the rulers and arcs.
+  const tick = (step, fn) => {
+    const n0 = Math.floor((-thV - 0.05 - ringRot) / step), n1 = Math.ceil((thV + 0.05 - ringRot) / step);
+    for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n, a); }
+  };
+  const pal = activeHaloPalette();
+  const rimCol = pal ? pal.rim : '232,235,242';
+  const rimBoost = (halo.active ? 1 + halo.outBright * 0.35 : 1)
+    * (spectrum ? 1 + audioDrive * A.energy * 0.35 : 1);
+  // inner + outer rim bands: Nyquist-safe angular step prevents moire beating while keeping technical ticks
+  const minRimStep = 2.2 / Math.max(200, R);
+  const rimStep = Math.max(minRimStep, (0.24 / Math.max(0.3, C.rimDensity)) * Math.PI / 180);
+  S.beginPath();
+  tick(rimStep, (ca, sa, n, a) => {
+    const major = n % 6 === 0;
+    const hi = hash(n), ho = hash(n + 77);
+    const baseI = major ? RB : RB * (0.5 + 0.35 * hi);
+    const baseO = major ? RB : RB * (0.5 + 0.35 * ho);
+    let li = baseI, lo = baseO;
+    if (spectrum) {
+      const u = Math.min(1, Math.abs(a) / Math.max(.01, thV));
+      const vL = window.__haloAudio.sampleRim(u, 0), vR = window.__haloAudio.sampleRim(u, 1);
+      const floor = major ? 0.24 : 0.14;
+      const dynI = Math.min(maxTick, RB * (floor + 1.11 * audioDrive * Math.pow(vL, .88) * (.88 + .12 * hi)));
+      const dynO = Math.min(maxTick, RB * (floor + 1.11 * audioDrive * Math.pow(vR, .88) * (.88 + .12 * ho)));
+      li += (dynI - baseI) * A.activity;
+      lo += (dynO - baseO) * A.activity;
+    }
+    S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
+    S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
+  });
+  S.globalCompositeOperation = 'lighter';
+  S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.065 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.8 * C.rimBright; S.stroke();
+  S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; S.stroke();
   const effScale = cam.z * DPR;
   let regen = halo.active ? 2 : 1;
   let slotBudget = 2;
@@ -1452,43 +1488,10 @@ function drawRing(dt) {
     const img = (effScale >= 2.2 || !s.cLo) ? s.c : s.cLo;
     S.save(); S.rotate(A);
     const hh = s.hpx + 2;
-    S.drawImage(img, R + inset, -hh / 2, band - 2 * inset, hh);
-    if (s.flash > 0.02) { S.globalCompositeOperation = 'lighter'; S.globalAlpha = s.flash; S.drawImage(img, R + inset, -hh / 2, band - 2 * inset, hh); S.globalAlpha = 1; S.globalCompositeOperation = 'source-over'; }
+    S.drawImage(img, R, -hh / 2, band, hh);
+    if (s.flash > 0.02) { S.globalCompositeOperation = 'lighter'; S.globalAlpha = s.flash; S.drawImage(img, R, -hh / 2, band, hh); S.globalAlpha = 1; S.globalCompositeOperation = 'source-over'; }
     S.restore();
   }
-  // rulers & rim bands (all rotate with the ring)
-  const tick = (step, fn) => {
-    const n0 = Math.floor((-thV - 0.05 - ringRot) / step), n1 = Math.ceil((thV + 0.05 - ringRot) / step);
-    for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n, a); }
-  };
-  const pal = activeHaloPalette();
-  const rimCol = pal ? pal.rim : '232,235,242';
-  const rimBoost = halo.active ? (1 + halo.outBright * 0.35) : 1;
-  // inner + outer rim bands: Nyquist-safe angular step prevents moire beating while keeping technical ticks
-  const minRimStep = 2.2 / Math.max(200, R);
-  const rimStep = Math.max(minRimStep, (0.24 / Math.max(0.3, C.rimDensity)) * Math.PI / 180);
-  S.beginPath();
-  tick(rimStep, (ca, sa, n, a) => {
-    const major = n % 6 === 0;
-    const hi = hash(n), ho = hash(n + 77);
-    const baseI = major ? RB : RB * (0.5 + 0.35 * hi);
-    const baseO = major ? RB : RB * (0.5 + 0.35 * ho);
-    let li = baseI, lo = baseO;
-    if (spectrum) {
-      const u = Math.min(1, Math.abs(a) / Math.max(.01, thV));
-      const vL = window.__haloAudio.sampleRim(u, 0), vR = window.__haloAudio.sampleRim(u, 1);
-      const floor = major ? .22 : .14;
-      const dynI = Math.min(maxTick, RB * (floor + 2.45 * audioDrive * Math.pow(vL, .88) * (.88 + .12 * hi)));
-      const dynO = Math.min(maxTick, RB * (floor + 2.45 * audioDrive * Math.pow(vR, .88) * (.88 + .12 * ho)));
-      li += (dynI - baseI) * A.activity;
-      lo += (dynO - baseO) * A.activity;
-    }
-    S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
-    S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
-  });
-  S.globalCompositeOperation = 'lighter';
-  S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.065 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.8 * C.rimBright; S.stroke();
-  S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; S.stroke();
   // rims
   const arc = (r, lw, a) => { S.strokeStyle = `rgba(${rimCol},${a})`; S.lineWidth = lw; S.beginPath(); S.arc(0, 0, r, -thV, thV); S.stroke(); };
   arc(R, 1.5, 1); arc(R + RB + 3, 0.6, 0.6); arc(RO - RB - 3, 0.6, 0.55);
@@ -1969,7 +1972,7 @@ function applyRebuilds() {
 }
 function setParam(k, v, silent) {
   C[k] = v;
-  if (k === 'camera' || k === 'camMode' || k === 'camPan' || k === 'camSmooth') configureCamera();
+  if (k === 'camera' || k === 'camMode' || k === 'camManualZoom' || k === 'camPan' || k === 'camSmooth') configureCamera();
   if (k.startsWith('audio')) window.__haloAudio.configure({
     enabled: C.audioReact, sensitivity: C.audioSens, spectrum: C.audioSpectrum, style: C.audioStyle
   });

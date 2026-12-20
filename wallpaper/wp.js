@@ -23,6 +23,7 @@
     camera: true,
     camZoom: 1,
     camMode: 'auto',
+    camManualZoom: 1.2,
     camPan: 1,
     camSmooth: 0.55,
     showui: true,
@@ -63,7 +64,7 @@
     if (query.has(key)) P[key] = !['false', '0'].includes(query.get(key));
   }
   if (query.get('camMode') === 'manual') P.camMode = 'manual';
-  for (const key of ['camPan', 'camSmooth']) {
+  for (const key of ['camManualZoom', 'camPan', 'camSmooth']) {
     if (query.has(key)) P[key] = num(Number(query.get(key)), DEFAULTS[key]);
   }
   if (query.has('audioSens')) P.audioSens = num(Number(query.get('audioSens')), 1);
@@ -95,6 +96,7 @@
     set('camera', P.camera ? 1 : 0);
     set('camZoom', P.camZoom);
     set('camMode', P.camMode);
+    set('camManualZoom', P.camManualZoom);
     set('camPan', P.camPan);
     set('camSmooth', P.camSmooth);
     applyAudioReactive();
@@ -184,6 +186,7 @@
       if (props.beamglow) { P.beamGlow = num(props.beamglow.value, DEFAULTS.beamGlow); dirtyParams = true; }
       if (props.camera) { P.camera = props.camera.value !== false; dirtyParams = true; }
       if (props.cam_mode) { P.camMode = props.cam_mode.value === 'manual' ? 'manual' : 'auto'; dirtyParams = true; }
+      if (props.cam_manual_zoom) { P.camManualZoom = num(props.cam_manual_zoom.value, DEFAULTS.camManualZoom); dirtyParams = true; }
       if (props.cam_pan) { P.camPan = num(props.cam_pan.value, DEFAULTS.camPan); dirtyParams = true; }
       if (props.cam_smooth) { P.camSmooth = num(props.cam_smooth.value, DEFAULTS.camSmooth); dirtyParams = true; }
       if (props.camzoom) { P.camZoom = num(props.camzoom.value, DEFAULTS.camZoom); dirtyParams = true; }

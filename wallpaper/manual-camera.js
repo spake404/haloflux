@@ -5,12 +5,16 @@
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   let W, H, refX, refY, rotated = false;
   let enabled = true, mode = 'auto', pan = 1, smooth = 0.55;
+  let manualZoom;
   let nx = 0, ny = 0, targetZ = 1, takeoverRemaining = 0, returning = false;
   const isManualActive = () => enabled && (mode === 'manual' || takeoverRemaining > 0);
   const getState = () => ({ mode, manualActive: isManualActive(), takeoverRemaining, nx, ny, targetZ, refX, refY });
 
   function configure(options, cam) {
     const active = isManualActive();
+    const wasManual = enabled && mode === 'manual';
+    const previousZoom = manualZoom;
+    if (Number.isFinite(options.manualZoom)) manualZoom = clamp(options.manualZoom, MIN_Z, MAX_Z);
     enabled = !!(options.enabled ?? enabled);
     pan = clamp(options.pan ?? pan, 0.2, 2);
     smooth = clamp(options.smooth ?? smooth, 0.2, 1);
@@ -20,9 +24,9 @@
     if (!enabled) {
       nx = ny = 0; targetZ = 1; returning = false;
     } else if (active && !isManualActive()) returning = true;
-    else if (!active && isManualActive()) {
+    else if (mode === 'manual' && (!wasManual || manualZoom !== previousZoom)) {
       returning = false;
-      targetZ = clamp(cam?.z ?? 1, MIN_Z, MAX_Z);
+      targetZ = manualZoom ?? (active ? targetZ : clamp(cam?.z ?? 1, MIN_Z, MAX_Z));
     }
   }
   function setGeometry(g) {

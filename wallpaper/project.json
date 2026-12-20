@@ -33,11 +33,11 @@
 				"condition": "camera.value == true",
 				"options": [
 					{
-						"label": "智能自动（滚轮接管，30秒回自动）",
+						"label": "自动运镜",
 						"value": "auto"
 					},
 					{
-						"label": "纯手动运镜",
+						"label": "纯手动运镜（鼠标四向跟随）",
 						"value": "manual"
 					}
 				]
@@ -48,7 +48,7 @@
 				"text": "手动平移幅度",
 				"type": "slider",
 				"value": 1,
-				"condition": "camera.value == true",
+				"condition": "camera.value == true && cam_mode.value == \"manual\"",
 				"min": 0.2,
 				"max": 2,
 				"step": 0.05,
@@ -61,9 +61,22 @@
 				"text": "手动跟手平滑度",
 				"type": "slider",
 				"value": 0.55,
-				"condition": "camera.value == true",
+				"condition": "camera.value == true && cam_mode.value == \"manual\"",
 				"min": 0.2,
 				"max": 1,
+				"step": 0.05,
+				"precision": 2,
+				"fraction": true
+			},
+			"cam_manual_zoom": {
+				"index": 30,
+				"order": 130,
+				"text": "手动缩放倍率",
+				"type": "slider",
+				"value": 1.2,
+				"condition": "camera.value == true && cam_mode.value == \"manual\"",
+				"min": 1,
+				"max": 3,
 				"step": 0.05,
 				"precision": 2,
 				"fraction": true
