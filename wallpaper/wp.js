@@ -26,6 +26,7 @@
     scanlines: false,
     music: true,
     volume: 55,
+    audioReact: true, audioSpectrum: true, audioSens: 1, audioStyle: 'balanced',
     magpie: true,
     magpieUrl: 'http://127.0.0.1:17425/api/magpie/stats',
     magpiePulse: true,
@@ -54,6 +55,15 @@
     })()
   };
   const P = { ...DEFAULTS };
+  const query = new URLSearchParams(location.search);
+  for (const key of ['audioReact', 'audioSpectrum']) {
+    if (query.has(key)) P[key] = !['false', '0'].includes(query.get(key));
+  }
+  if (query.has('audioSens')) P.audioSens = num(Number(query.get('audioSens')), 1);
+  if (query.has('audioStyle')) P.audioStyle = query.get('audioStyle');
+  if (window.wallpaperRegisterAudioListener) {
+    window.wallpaperRegisterAudioListener(arr => window.__haloAudio && window.__haloAudio.ingestWallpaperAudio(arr));
+  }
   let wired = false;
   let lastPreset = null;
   let lastShowUI = null;
@@ -77,6 +87,14 @@
     set('scan', P.scanlines ? 1 : 0);
     set('camera', P.camera ? 1 : 0);
     set('camZoom', P.camZoom);
+    applyAudioReactive();
+  }
+
+  function applyAudioReactive() {
+    setParam('audioReact', +P.audioReact, true);
+    setParam('audioSpectrum', +P.audioSpectrum, true);
+    setParam('audioSens', Math.max(.2, Math.min(2.5, P.audioSens)), true);
+    setParam('audioStyle', ['balanced', 'punchy', 'gentle'].includes(P.audioStyle) ? P.audioStyle : 'balanced', true);
   }
 
   /* ---------- 界面：默认只留中间的圆环 ---------- */
@@ -158,6 +176,10 @@
       if (props.camzoom) { P.camZoom = num(props.camzoom.value, DEFAULTS.camZoom); dirtyParams = true; }
       if (props.showui) { P.showui = props.showui.value !== false; dirtyUI = true; }
       if (props.scanlines) { P.scanlines = props.scanlines.value !== false; dirtyParams = true; dirtyUI = true; }
+      if (props.audio_react) { P.audioReact = !!props.audio_react.value; dirtyParams = true; }
+      if (props.audio_spectrum) { P.audioSpectrum = !!props.audio_spectrum.value; dirtyParams = true; }
+      if (props.audio_sens) { P.audioSens = num(props.audio_sens.value, 1); dirtyParams = true; }
+      if (props.audio_style) { P.audioStyle = props.audio_style.value; dirtyParams = true; }
       if (props.music) { P.music = props.music.value !== false; dirtyAudio = true; }
       if (props.volume) { P.volume = num(props.volume.value, DEFAULTS.volume); dirtyAudio = true; }
       if (props.magpie) { P.magpie = props.magpie.value !== false; dirtyMagpie = true; }

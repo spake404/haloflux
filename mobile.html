@@ -208,6 +208,8 @@ header::-webkit-scrollbar{display:none}
   </section>
 </div>
 
+<script src="audio-reactive.js"></script>
+<script src="audio-ui.js"></script>
 <script>
 const TAU = Math.PI * 2, rnd = Math.random;
 const rr = (a, b) => a + rnd() * (b - a);
@@ -313,6 +315,7 @@ const PARAMS = [
   ['vignette', '暗角', 0, 1.5, 0.05, '空间层次'],
 ];
 const BASE = {
+  audioReact: 1, audioSens: 1, audioSpectrum: 1, audioStyle: 'balanced',
   tempo: 1, camera: 1, camZoom: 1, glow: 1, scan: 0,
   ringSpeed: 1, ringPause: 1, ringWidth: 1, rimBright: 1, rimWidth: 1, dataFlicker: 1,
   webBright: 1, webPulseBase: 0.15, webPulseAmp: 0.85, webSpin: 1,
@@ -488,24 +491,41 @@ function refreshLiveSlots(count, flashAmt) {
 /* ---------- rhythm: an uneven beat clock drives everything ---------- */
 const PATTERN = [0.5, 0.25, 0.25, 0.5, 0.5, 0.75, 0.25, 0.25, 0.25, 1.0];
 let beatT = 0.4, beatI = 0, sinceBeat = 9, beatN = 0, env = 0;
+let A = window.__haloAudio.getState(), audioDrive = 0, audioLight = 1, melodyTime = 0;
 function updateBeat(dt) {
-  beatT -= dt; sinceBeat += dt;
-  const effTempo = Math.max(0.15, C.tempo * haloTempoMult());
-  if (beatT <= 0) { beatT += PATTERN[beatI++ % PATTERN.length] * 0.92 / effTempo; sinceBeat = 0; beatN++; onBeat(); }
-  env = Math.exp(-sinceBeat * 4.5);
+  sinceBeat += dt;
+  audioDrive = window.__haloAudio.getImpact();
+  audioLight = 1 + audioDrive * (.32 * A.bass + .22 * A.high);
+  if (A.activity > .05 || A.beat) {
+    beatT = .04;
+    melodyTime += dt;
+    if (A.beat || (A.active && melodyTime > 1.8)) {
+      sinceBeat = melodyTime = 0;
+      beatN++;
+      onBeat(A.beat ? A.beatStrength : .32);
+    }
+  } else {
+    melodyTime = 0;
+    beatT -= dt;
+    const effTempo = Math.max(.15, C.tempo * haloTempoMult());
+    if (beatT <= 0) { beatT += PATTERN[beatI++ % PATTERN.length] * .92 / effTempo; sinceBeat = 0; beatN++; onBeat(); }
+  }
+  const breath = Math.exp(-sinceBeat * 4.5);
+  env = Math.min(1, breath * (1 - A.activity) + audioDrive * (.35 * A.bass + .2 * A.energy + .65 * A.beatPulse));
 }
-function onBeat() {
+function onBeat(strength = 1) {
+  const kick = Math.min(1.3, strength * (1 - A.activity + audioDrive));
   // ring: kick every other beat → stepped, fast rotation
   if (rot.t >= rot.dur && rot.hold <= 0) ringMove();
   // comets come in bursts
-  const n = Math.round((beatN % 4 === 0 ? C.cometBurst : C.cometPerBeat) * rr(0.6, 1.4));
+  const n = Math.round(kick * (beatN % 4 === 0 ? C.cometBurst : C.cometPerBeat) * rr(0.6, 1.4));
   for (let i = 0; i < n; i++) setTimeout(spawnComet, i * rr(30, 90));
   // web layers shimmer
-  layerEnv[(rnd() * 3) | 0] = 1;
-  if (beatN % 4 === 0) layerEnv = layerEnv.map(() => rr(0.6, 1));
+  layerEnv[(rnd() * 3) | 0] = kick;
+  if (beatN % 4 === 0) layerEnv = layerEnv.map(() => kick * rr(0.6, 1));
   // outer: travelling wave + random wedge hits
   const dir = rnd() < 0.5 ? 1 : -1, big = beatN % 8 === 0;
-  pulses.push({ c: dir > 0 ? -thS - 0.15 : thS + 0.15, v: dir * rr(0.7, 1.6) * (big ? 0.7 : 1), w: big ? rr(0.25, 0.4) : rr(0.05, 0.16), amp: big ? 1 : rr(0.45, 0.9), life: rr(1.2, 2.0), L: 0 });
+  pulses.push({ c: dir > 0 ? -thS - 0.15 : thS + 0.15, v: dir * rr(0.7, 1.6) * (big ? 0.7 : 1), w: big ? rr(0.25, 0.4) : rr(0.05, 0.16), amp: kick * (big ? 1 : rr(0.45, 0.9)), life: rr(1.2, 2.0), L: 0 });
   pulses.forEach(p => p.L || (p.L = p.life));
   onBeatOuter();
   // ring cards (when Magpie is live, slots refresh incrementally on real requests)
@@ -1043,7 +1063,7 @@ function drawBokeh(dt) {
     if (b.x < -0.15 * W) b.x += 1.3 * W; if (b.x > 1.15 * W) b.x -= 1.3 * W;
     if (b.y < -0.15 * H) b.y += 1.3 * H; if (b.y > 1.15 * H) b.y -= 1.3 * H;
     const sx = (b.x - W / 2 - ox) * z + W / 2, sy = (b.y - H / 2 - oy) * z + H / 2, r = b.r * z;
-    S.globalAlpha = Math.min(1, b.a * C.bokehBright * (0.75 + 0.25 * Math.sin(T * 0.8 + b.ph)) * (1 + env * 0.3));
+    S.globalAlpha = Math.min(1, b.a * C.bokehBright * audioLight * (0.75 + 0.25 * Math.sin(T * 0.8 + b.ph)) * (1 + env * 0.3));
     S.drawImage(bokehSpr, sx - r * b.st, sy - r, 2 * r * b.st, 2 * r);
   }
   S.globalAlpha = 1; S.globalCompositeOperation = 'source-over';
@@ -1362,9 +1382,10 @@ function renderSlot(s) {
 }
 function rimW() { return Math.max(3, (RO - R) * 0.065 * C.rimWidth); }
 function drawRing(dt) {
+  const breath = 1 + .0025 * audioDrive * A.beatPulse;
   const band = RO - R;
   S.globalCompositeOperation = 'source-over';
-  S.save(); S.translate(cx, cy);
+  S.save(); S.translate(cx, cy); S.scale(breath, breath);
   S.imageSmoothingEnabled = true;
   if ('imageSmoothingQuality' in S) S.imageSmoothingQuality = 'high';
   S.beginPath(); S.arc(0, 0, RO, 0, TAU); S.arc(0, 0, R, 0, TAU, true);
@@ -1429,15 +1450,23 @@ function drawRing(dt) {
     S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
   });
   S.strokeStyle = 'rgba(230,233,240,.5)'; S.lineWidth = 0.6; S.stroke();
+  if (C.audioReact > 0 && C.audioSpectrum > 0 && A.activity > .01) {
+    const G = glowC.x;
+    G.save(); camT(G, 1 / GS); G.translate(cx, cy); G.scale(breath, breath);
+    window.__haloAudio.drawSpectrum(S, G, RO, thS, 'rgb(' + rimCol + ')', pal ? 'rgb(' + pal.comet + ')' : '#f0a6c6');
+    G.restore();
+  }
   S.restore();
 }
 
 /* ---------- frame ---------- */
 function drawStage(dt) {
   updateHaloState(dt);
+  A = window.__haloAudio.update(dt);
+  updateMusicEQ(A);
   updateBeat(dt); updateCam(dt); updateOuter(dt);
   if (rnd() < dt * C.cometTrickle * (halo.active ? (0.45 + halo.load * 0.9) : 1)) spawnComet();
-  webRot += dt * (0.03 + env * 0.12) * C.webSpin * (halo.active ? (0.45 + halo.load * 0.85) : 1);
+  webRot += dt * (0.03 + env * 0.12 + audioDrive * A.mid * .08) * C.webSpin * (halo.active ? (0.45 + halo.load * 0.85) : 1);
   updateRing(dt);
   for (let k = 0; k < 3; k++) layerEnv[k] *= Math.exp(-dt * 2.2);
 
@@ -1462,13 +1491,13 @@ function drawStage(dt) {
   S.globalCompositeOperation = 'lighter';
   const webPulseK = halo.active ? (0.35 + webCache * 0.95) : 1;
   for (let k = 0; k < webLayers.length; k++) {
-    const al = Math.min(1, (C.webPulseBase + C.webPulseAmp * layerEnv[k]) * webPulseK);
+    const al = Math.min(1, (C.webPulseBase + C.webPulseAmp * (layerEnv[k] + audioDrive * A.mid * .32)) * webPulseK);
     if (al > 0.02) { S.globalAlpha = al; S.drawImage(webLayers[k], -R - 2, -R - 2, ws, ws); }
   }
   S.globalAlpha = 1;
 
   // runners: speed surges on the beat (batched into 2 Path2D strokes instead of N per-runner strokes)
-  const tx = trailC.x, surge = 0.5 + 2.5 * env;
+  const tx = trailC.x, surge = 0.5 + 2.5 * env + audioDrive * A.mid;
   while (runners.length < C.runnerCount) runners.push(newRunner(true));
   if (runners.length > C.runnerCount) runners.length = Math.max(0, Math.round(C.runnerCount));
   tx.globalCompositeOperation = 'destination-out';
@@ -1555,7 +1584,7 @@ function drawStage(dt) {
     const a1 = pal ? pal.atmos1 : '150,145,210';
     const atmBrt = halo.active ? (0.85 + halo.outBright * 0.65) : 1;
     const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7);
-    ag.addColorStop(0, `rgba(${a0},${Math.min(1, 0.07 * C.atmos * atmBrt)})`); ag.addColorStop(0.4, `rgba(${a1},${Math.min(1, 0.028 * C.atmos * atmBrt)})`); ag.addColorStop(1, 'rgba(0,0,0,0)');
+    ag.addColorStop(0, `rgba(${a0},${Math.min(1, 0.07 * C.atmos * atmBrt * audioLight)})`); ag.addColorStop(0.4, `rgba(${a1},${Math.min(1, 0.028 * C.atmos * atmBrt * audioLight)})`); ag.addColorStop(1, 'rgba(0,0,0,0)');
     S.globalAlpha = 1; S.fillStyle = ag; S.beginPath(); S.arc(cx, cy, RMAX, 0, TAU); S.arc(cx, cy, RO, 0, TAU, true); S.fill('evenodd');
   }
   drawOuterNear();
@@ -1572,9 +1601,9 @@ function drawStage(dt) {
     setXf(S, DPR, 1, 0, 0);
     S.globalCompositeOperation = 'lighter';
     S.imageSmoothingEnabled = true;
-    S.globalAlpha = Math.min(1, 0.52 * C.glow);
+    S.globalAlpha = Math.min(1, 0.52 * C.glow * audioLight);
     S.drawImage(glowC, 0, 0, glowC.width * GS, glowC.height * GS);
-    S.globalAlpha = Math.min(1, 0.65 * C.glow);
+    S.globalAlpha = Math.min(1, 0.65 * C.glow * audioLight);
     S.drawImage(glowBlurC, 0, 0, glowC.width * GS, glowC.height * GS);
   }
   S.globalAlpha = 1; S.globalCompositeOperation = 'source-over';
@@ -1894,6 +1923,9 @@ function applyRebuilds() {
 }
 function setParam(k, v, silent) {
   C[k] = v;
+  if (k.startsWith('audio')) window.__haloAudio.configure({
+    enabled: C.audioReact, sensitivity: C.audioSens, spectrum: C.audioSpectrum, style: C.audioStyle
+  });
   if (k === 'scan') document.body.classList.toggle('noscan', !v);
   const p = PARAMS.find(p => p[0] === k);
   if (p && p[6]) { rebuildQ.add(p[6]); clearTimeout(rebuildT); rebuildT = setTimeout(applyRebuilds, 250); }
@@ -1981,6 +2013,7 @@ panel.innerHTML = `
   }</details>`).join('')}</div>
   <div class="hint">点 CONSOLE 开/关控制台 · 点 BGM 开/关音乐 · 双击画面全屏（iPhone 请用「添加到主屏幕」） · 改动自动保存在本机</div>`;
 document.body.appendChild(panel);
+const { syncAudioPanel, updateMusicEQ } = initAudioUI(panel, C, setParam, true);
 function syncModelColorPanel() {
   if (!window.__magpieHud || typeof window.__magpieHud.getColorConfig !== 'function') return;
   const cfg = window.__magpieHud.getColorConfig();
@@ -2000,6 +2033,7 @@ function syncModelColorPanel() {
   });
 }
 function syncPanel() {
+  syncAudioPanel();
   panel.querySelectorAll('.row').forEach(r => {
     const k = r.dataset.k, v = C[k];
     r.children[1].value = v; r.children[2].value = v;
@@ -2119,13 +2153,18 @@ document.addEventListener('keydown', e => {
   const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const roVolume = IOS || (() => { try { au.volume = 0.5; const ro = Math.abs(au.volume - 0.5) > 0.01; au.volume = 1; return ro; } catch (e) { return true; } })();
   const AC = window.AudioContext || window.webkitAudioContext;
-  const useWA = roVolume && !!AC && /^https?:$/.test(location.protocol);
+  const useWA = !!AC && (/^https?:$/.test(location.protocol) || au.src.startsWith('blob:'));
   let ctx = null, gain = null;
   function graph() {
     if (!useWA || ctx) return;
     try {
-      ctx = new AC(); gain = ctx.createGain(); gain.gain.value = 0;
-      ctx.createMediaElementSource(au).connect(gain); gain.connect(ctx.destination);
+      ctx = new AC();
+      const source = ctx.createMediaElementSource(au);
+      if (roVolume) {
+        gain = ctx.createGain(); gain.gain.value = 0;
+        source.connect(gain); gain.connect(ctx.destination);
+      } else source.connect(ctx.destination);
+      window.__haloAudio.attachAudioElement(au, ctx, gain || source);
     } catch (e) { ctx = null; gain = null; }
   }
   const getV = () => gain ? gain.gain.value : au.volume;
@@ -2154,7 +2193,7 @@ document.addEventListener('keydown', e => {
   const EVT = ['touchend', 'click', 'keydown'];
   let armed = false;
   const kick = e => {
-    if (box.contains(e.target) || e.key === 'm' || e.key === 'M') return;
+    if (e.target.closest?.('#audioStart,#audioCapture') || box.contains(e.target) || e.key === 'm' || e.key === 'M') return;
     if (st.on && !playing()) play(true);
   };
   function arm(on) {
@@ -2174,8 +2213,14 @@ document.addEventListener('keydown', e => {
       pending = false;
       if (ctx && ctx.state !== 'running') { ui(true); arm(true); return; }
       arm(false); fadeTo(target(), 900); ui();
-    }).catch(() => { pending = false; ui(true); arm(true); });
+    }).catch(() => { pending = false; ui(st.on); arm(st.on); });
   }
+  au.addEventListener('playing', graph);
+  window.__haloAudio.onStatusChange(mode => {
+    if (mode !== 'system' && mode !== 'mic') return;
+    st.on = false;
+    arm(false); cancelAnimationFrame(fadeRaf); au.pause(); ui();
+  });
   function stop() { arm(false); fadeTo(0, 400, () => { au.pause(); ui(); }); }
   function toggle() {
     if (st.on && !playing()) { play(true); return; }

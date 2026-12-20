@@ -3,6 +3,7 @@
 	"description": "HALOFLUX  | BY Ryder -- Ms MAIKEBAIs CAT\nA beat-synced, breathing halo data visualization wallpaper.\n\nFeaturing a massive wireframe mesh, rotating data bands, and outer radiating light beams that dynamically rotate and sync to the beat with automatic camera movement. Built with pure native HTML5 Canvas, zero dependencies.\n\n⚙️ Customizable Settings\n(Adjustable directly via the wallpaper settings panel)\n\nVisual Presets: Default / Preset A (Dark Background) / Preset B (Bright Lines)\nSpeed Controls: Beat Speed & Ring Rotation Speed (Default: 0.6 for a soothing, eye-friendly experience; fully adjustable)\nAuto-Camera: Toggle On/Off & adjust camera movement intensity\nLighting & Glow: Glow Intensity & Beam Glow\nRetro Effects: Scanline Texture (On/Off)\nUI Customization: Show/Hide UI Panel (Turn off for a cleaner, halo-only look)\nAudio: Background Music (On/Off) & Volume Control\nPerformance Optimization: Auto-Pause when covered by fullscreen games (pauses both visuals and audio to save system resources)\n\n----------------\nOriginal work: HALOFLUX by Ryder191 (RYDER CODE / Ms MAIKEBAIs CAT)\nSource: https://github.com/Ryder191/haloflux\nLicense: PolyForm Noncommercial 1.0.0. Noncommercial use only; any commercial use or monetization is strictly prohibited.\nIf you republish this wallpaper (e.g. on the Steam Workshop), you must keep these lines in the description, must not present it as your own, and must not make any profit from it. See LICENSE.\n\n原作：HALOFLUX，作者 Ryder191（RYDER CODE / Ms MAIKEBAIs CAT）\n来源：https://github.com/Ryder191/haloflux\n仅限非商业用途，严禁任何商业用途和盈利。转发到创意工坊等平台必须在简介中保留本段，不得冒充原创，不得以任何形式盈利，详见 LICENSE。",
 	"file": "index.html",
 	"general": {
+		"supportsaudioprocessing": true,
 		"properties": {
 			"beamglow": {
 				"fraction": true,
@@ -241,6 +242,56 @@
 				"text": "Grok 光环颜色",
 				"type": "color",
 				"value": "0.72 0.75 0.80"
+			},
+			"audio_react": {
+				"index": 23,
+				"order": 123,
+				"text": "音频律动响应",
+				"type": "bool",
+				"value": true
+			},
+			"audio_sens": {
+				"index": 24,
+				"order": 124,
+				"text": "律动灵敏度",
+				"type": "slider",
+				"value": 1,
+				"condition": "audio_react.value == true",
+				"min": 0.2,
+				"max": 2.5,
+				"step": 0.05,
+				"precision": 2,
+				"fraction": true
+			},
+			"audio_spectrum": {
+				"index": 25,
+				"order": 125,
+				"text": "巨环外缘频谱齿",
+				"type": "bool",
+				"value": true,
+				"condition": "audio_react.value == true"
+			},
+			"audio_style": {
+				"index": 26,
+				"order": 126,
+				"text": "律动风格",
+				"type": "combo",
+				"value": "balanced",
+				"condition": "audio_react.value == true",
+				"options": [
+					{
+						"label": "均衡精密",
+						"value": "balanced"
+					},
+					{
+						"label": "重低音冲击",
+						"value": "punchy"
+					},
+					{
+						"label": "轻柔护眼",
+						"value": "gentle"
+					}
+				]
 			}
 		}
 	},
