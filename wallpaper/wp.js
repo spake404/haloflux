@@ -20,12 +20,17 @@
     glow: 1.1,
     ringSpeed: 0.6,
     beamGlow: 2.6,
-    camera: true,
+    camera: typeof C === 'undefined' || C.camera !== 0,
     camZoom: 1,
+    camMode: 'hybrid',
+    camManualZoom: 1.2,
+    camPan: 1,
+    camSmooth: 0.55,
     showui: true,
     scanlines: false,
     music: true,
     volume: 55,
+    audioReact: true, audioSpectrum: true, audioSens: 1, audioStyle: 'balanced',
     magpie: true,
     magpieUrl: 'http://127.0.0.1:17425/api/magpie/stats',
     magpiePulse: true,
@@ -54,6 +59,24 @@
     })()
   };
   const P = { ...DEFAULTS };
+  function applyGeneralProperties(props) {
+    const fps = Number(props?.fps);
+    if (Number.isFinite(fps) && fps >= 0) window.__wpTargetFps = fps ? Math.max(15, Math.min(240, fps)) : 0;
+  }
+  const query = new URLSearchParams(location.search);
+  if (query.has('fps')) applyGeneralProperties({ fps: query.get('fps') });
+  for (const key of ['audioReact', 'audioSpectrum']) {
+    if (query.has(key)) P[key] = !['false', '0'].includes(query.get(key));
+  }
+  if (query.has('camMode')) P.camMode = window.__haloCam.normalizeMode(query.get('camMode'));
+  for (const key of ['camManualZoom', 'camPan', 'camSmooth']) {
+    if (query.has(key)) P[key] = num(Number(query.get(key)), DEFAULTS[key]);
+  }
+  if (query.has('audioSens')) P.audioSens = num(Number(query.get('audioSens')), 1);
+  if (query.has('audioStyle')) P.audioStyle = query.get('audioStyle');
+  if (window.wallpaperRegisterAudioListener) {
+    window.wallpaperRegisterAudioListener(arr => window.__haloAudio && window.__haloAudio.ingestWallpaperAudio(arr));
+  }
   let wired = false;
   let lastPreset = null;
   let lastShowUI = null;
@@ -77,6 +100,18 @@
     set('scan', P.scanlines ? 1 : 0);
     set('camera', P.camera ? 1 : 0);
     set('camZoom', P.camZoom);
+    set('camMode', P.camMode);
+    set('camManualZoom', P.camManualZoom);
+    set('camPan', P.camPan);
+    set('camSmooth', P.camSmooth);
+    applyAudioReactive();
+  }
+
+  function applyAudioReactive() {
+    setParam('audioReact', +P.audioReact, true);
+    setParam('audioSpectrum', +P.audioSpectrum, true);
+    setParam('audioSens', Math.max(.2, Math.min(2.5, P.audioSens)), true);
+    setParam('audioStyle', ['balanced', 'punchy', 'gentle'].includes(P.audioStyle) ? P.audioStyle : 'balanced', true);
   }
 
   /* ---------- 界面：默认只留中间的圆环 ---------- */
@@ -117,7 +152,87 @@
   }
 
   let fromWE = false;
+  // The wallpaper may start before telemetry. Keep both network paths off
+  // the rendering thread, including retries while the local server is down.
+  function telemetryWorker(port) {
+    let source, retry;
+    function open(url) {
+      const current = source = new EventSource(url);
+      source.onmessage = e => {
+        if (current !== source) return;
+        let msg;
+        try { msg = JSON.parse(e.data); } catch { return; }
+        if (Number.isFinite(msg?.dy)) port.postMessage({ dy: msg.dy });
+        else if (Number.isFinite(msg?.u) && Number.isFinite(msg.v)) port.postMessage({ u: msg.u, v: msg.v });
+      };
+      source.onerror = () => {
+        if (current !== source) return;
+        source.close();
+        retry = setTimeout(() => open(url), 10000);
+      };
+    }
+    port.onmessage = async ({ data, ports }) => {
+      if (data.wheel) {
+        clearTimeout(retry);
+        source?.close();
+        open(data.wheel);
+        return;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      try {
+        const res = await fetch(data.stats, { cache: 'no-store', signal: controller.signal });
+        ports[0].postMessage(res.ok ? await res.json() : null);
+      } catch {
+        ports[0].postMessage(null);
+      } finally {
+        clearTimeout(timer);
+        ports[0].close();
+      }
+    };
+  }
+
+  // Blob URLs also work when Wallpaper Engine loads the page via file://.
+  function createNetwork() {
+    const script = URL.createObjectURL(new Blob([`(${telemetryWorker})(self);`], { type: 'text/javascript' }));
+    try {
+      return new Worker(script);
+    } catch {
+      // Embedded browsers may disallow workers. Keep the same message API.
+      const { port1, port2 } = new MessageChannel();
+      telemetryWorker(port2);
+      return port1;
+    } finally {
+      URL.revokeObjectURL(script);
+    }
+  }
+  const network = createNetwork();
+  network.onmessage = e => {
+    if (window.__wpPaused) return;
+    if (e.data.dy != null) window.__haloCamWheel?.(e.data.dy);
+    else if (P.camMode !== 'auto_only') window.__haloCamPointer?.(e.data.u, e.data.v);
+  };
+  window.__haloFetchStats = url => new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = e => { port1.close(); resolve(e.data); };
+    network.postMessage({ stats: url }, [port2]);
+  });
+
+  let wheelUrl;
+  function connectWheel() {
+    let url = 'http://127.0.0.1:17425/api/halo/wheel';
+    try {
+      const endpoint = new URL('/api/halo/wheel', P.magpieUrl);
+      if (/^https?:$/.test(endpoint.protocol)) url = endpoint.href;
+    } catch { /* Keep the local fallback. */ }
+    url += '?mode=' + encodeURIComponent(P.camMode);
+    if (wheelUrl === url) return;
+    wheelUrl = url;
+    network.postMessage({ wheel: url });
+  }
+
   function applyMagpie() {
+    connectWheel();
     if (!window.__magpieHud) return;
     window.__magpieHud.configure({
       enabled: P.magpie,
@@ -136,6 +251,7 @@
 
   /* ---------- Wallpaper Engine 回调 ---------- */
   window.wallpaperPropertyListener = {
+    applyGeneralProperties,
     applyUserProperties(props) {
       if (!props) return;
       const firstWE = !fromWE;
@@ -154,10 +270,18 @@
       if (props.glow) { P.glow = num(props.glow.value, DEFAULTS.glow); dirtyParams = true; }
       if (props.ringspeed) { P.ringSpeed = num(props.ringspeed.value, DEFAULTS.ringSpeed); dirtyParams = true; }
       if (props.beamglow) { P.beamGlow = num(props.beamglow.value, DEFAULTS.beamGlow); dirtyParams = true; }
-      if (props.camera) { P.camera = props.camera.value !== false; dirtyParams = true; }
+      if (props.camera) { P.camera = ![false, 0].includes(props.camera.value); dirtyParams = true; }
+      if (props.cam_mode) { P.camMode = window.__haloCam.normalizeMode(props.cam_mode.value); dirtyParams = true; }
+      if (props.cam_manual_zoom) { P.camManualZoom = num(props.cam_manual_zoom.value, DEFAULTS.camManualZoom); dirtyParams = true; }
+      if (props.cam_pan) { P.camPan = num(props.cam_pan.value, DEFAULTS.camPan); dirtyParams = true; }
+      if (props.cam_smooth) { P.camSmooth = num(props.cam_smooth.value, DEFAULTS.camSmooth); dirtyParams = true; }
       if (props.camzoom) { P.camZoom = num(props.camzoom.value, DEFAULTS.camZoom); dirtyParams = true; }
       if (props.showui) { P.showui = props.showui.value !== false; dirtyUI = true; }
       if (props.scanlines) { P.scanlines = props.scanlines.value !== false; dirtyParams = true; dirtyUI = true; }
+      if (props.audio_react) { P.audioReact = !!props.audio_react.value; dirtyParams = true; }
+      if (props.audio_spectrum) { P.audioSpectrum = !!props.audio_spectrum.value; dirtyParams = true; }
+      if (props.audio_sens) { P.audioSens = num(props.audio_sens.value, 1); dirtyParams = true; }
+      if (props.audio_style) { P.audioStyle = props.audio_style.value; dirtyParams = true; }
       if (props.music) { P.music = props.music.value !== false; dirtyAudio = true; }
       if (props.volume) { P.volume = num(props.volume.value, DEFAULTS.volume); dirtyAudio = true; }
       if (props.magpie) { P.magpie = props.magpie.value !== false; dirtyMagpie = true; }
@@ -188,8 +312,10 @@
       if (dirtyUI) applyUI(false);
       if (dirtyAudio) applyAudio();
       if (dirtyMagpie) applyMagpie();
+      else if (props.cam_mode) connectWheel();
     },
     setPaused(p) {
+      if (window.__wpPaused && !p) window.__wpResumedAt = performance.now();
       window.__wpPaused = !!p;
       // 全屏游戏 / 其他程序遮挡时，音乐也一起停；恢复后再接着放
       const au = document.getElementById('bgmAudio');

@@ -208,6 +208,10 @@ header::-webkit-scrollbar{display:none}
   </section>
 </div>
 
+<script src="halo-gl-lines.js"></script>
+<script src="manual-camera.js"></script>
+<script src="audio-reactive.js"></script>
+<script src="audio-ui.js"></script>
 <script>
 const TAU = Math.PI * 2, rnd = Math.random;
 const rr = (a, b) => a + rnd() * (b - a);
@@ -239,6 +243,11 @@ let webBase, webLayers = [], layerEnv = [0, 0, 0], trailC, glowC, glowBlurC, lan
 let curves = [], runners = [], comets = [], cards = [], wedges = [], pulses = [];
 let webRot = 0, ringRot = 0, ringVel = 0, OSTEP = 0.0038;
 const GS = 4; // glow buffer downscale (4x + 8x pyramid replaces expensive full-res blur)
+const lineRenderer = window.__haloLines;
+let gpuLines = null, beamScale = 1;
+function compositeLines(ctx, tinted = false) {
+  gpuLines.flushTo(ctx, ctx.canvas.width, ctx.canvas.height, cam, DPR, W, H, cx, cy, RO, 1, ROT, ctx !== S_MAIN, tinted);
+}
 const FS = 0.5; let farC;
 let ROT = false, SW = 0, SH = 0;   // portrait phones: scene is drawn rotated -90°
 function setXf(ctx, d, z, tx, ty) {
@@ -253,8 +262,10 @@ const easeO = t => 1 - Math.pow(1 - t, 3);
 // [key, label, min, max, step, group, rebuild]
 const PARAMS = [
   ['tempo', '整体节拍速度', 0.4, 2.5, 0.05, '全局'],
-  ['camera', '自动运镜 (0关 1开)', 0, 1, 1, '全局'],
-  ['camZoom', '运镜推近幅度', 0, 2, 0.05, '全局'],
+  ['camZoom', '运镜幅度', 0, 2, 0.05, '全局'],
+  ['camManualZoom', '手动缩放倍率', 1, 3, 0.05, '全局'],
+  ['camPan', '手动平移幅度', 0.2, 2, 0.05, '全局'],
+  ['camSmooth', '手动跟手平滑度', 0.2, 1, 0.05, '全局'],
   ['glow', '柔光层强度', 0, 1.5, 0.05, '全局'],
   ['scan', '扫描线 (0关 1开)', 0, 1, 1, '全局'],
 
@@ -313,7 +324,8 @@ const PARAMS = [
   ['vignette', '暗角', 0, 1.5, 0.05, '空间层次'],
 ];
 const BASE = {
-  tempo: 1, camera: 1, camZoom: 1, glow: 1, scan: 0,
+  audioReact: 1, audioSens: 1, audioSpectrum: 1, audioStyle: 'balanced',
+  tempo: 1, camera: 1, camZoom: 1, camMode: 'hybrid', camManualZoom: 1.2, camPan: 1, camSmooth: 0.55, glow: 1, scan: 0,
   ringSpeed: 1, ringPause: 1, ringWidth: 1, rimBright: 1, rimWidth: 1, dataFlicker: 1,
   webBright: 1, webPulseBase: 0.15, webPulseAmp: 0.85, webSpin: 1,
   runnerCount: 336, runnerBright: 1, runnerWidth: 1, runnerSpeed: 1, runnerVariety: 1,
@@ -378,15 +390,20 @@ function mixRgb(a, b, t) {
     Math.round(a[2] + (b[2] - a[2]) * t)
   ];
 }
+function packedLineColor(r, g, b) {
+  return -1 - ((r << 16) | (g << 8) | b);
+}
 function buildPaletteFromRgb(rgb) {
   const WHT = [255, 255, 255], BLK = [0, 0, 0];
-  const core = mixRgb(rgb, WHT, 0.72);
-  const core2 = mixRgb(rgb, WHT, 0.56);
-  const mid = mixRgb(rgb, WHT, 0.28);
-  const mid2 = mixRgb(rgb, WHT, 0.16);
-  const out = rgb;
-  const deep = mixRgb(rgb, BLK, 0.22);
-  const fade = mixRgb(rgb, BLK, 0.36);
+  const chroma = (255 - Math.min(...rgb)) / 255;
+  const core = mixRgb(rgb, WHT, 0.30);
+  const core2 = mixRgb(rgb, WHT, 0.16);
+  const mid = mixRgb(rgb, WHT, 0.06);
+  const mid2 = rgb;
+  const out = mixRgb(rgb, BLK, 0.08), rim = mixRgb(rgb, WHT, 0.58);
+  const deep = mixRgb(rgb, BLK, 0.28);
+  const fade = mixRgb(rgb, BLK, 0.45);
+  const dashRgb = mixRgb(rgb, WHT, 0.24);
   const c = (arr, a) => `rgba(${arr[0]},${arr[1]},${arr[2]},${a})`;
   const csv = arr => `${arr[0]},${arr[1]},${arr[2]}`;
   return {
@@ -396,10 +413,20 @@ function buildPaletteFromRgb(rgb) {
     h0: [[0, c(mid, 0.94)], [0.25, c(out, 0.7)], [0.7, c(deep, 0.26)], [1, c(fade, 0)]],
     h1: [[0, c(core, 1)], [0.2, c(mid, 0.68)], [0.65, c(out, 0.24)], [1, c(deep, 0)]],
     h2: [[0, c(core2, 0.9)], [0.25, c(mid2, 0.62)], [0.7, c(deep, 0.22)], [1, c(fade, 0)]],
+    f0: [[0, c(mixRgb(rgb, WHT, 0.14), 0.95)], [0.32, c(rgb, 0.85)], [1, c(deep, 0.42)]],
+    f1: [[0, c(rgb, 0.92)], [0.35, c(mixRgb(rgb, BLK, 0.14), 0.80)], [1, c(fade, 0.36)]],
+    chroma,
+    burstAlphaScale: 1 - 0.45 * chroma,
+    dashRgb,
+    dashStyle: packedLineColor(...dashRgb),
+    dashCss: `rgb(${csv(dashRgb)})`,
+    tipCss: `rgb(${csv(core)})`,
+    lane: csv(core2),
     atmos0: csv(mid2),
     atmos1: csv(deep),
     comet: csv(mixRgb(rgb, WHT, 0.42)),
-    rim: csv(mixRgb(rgb, WHT, 0.58))
+    rim: csv(rim),
+    rimStyle: packedLineColor(...rim)
   };
 }
 const halo = {
@@ -487,27 +514,55 @@ function refreshLiveSlots(count, flashAmt) {
 
 /* ---------- rhythm: an uneven beat clock drives everything ---------- */
 const PATTERN = [0.5, 0.25, 0.25, 0.5, 0.5, 0.75, 0.25, 0.25, 0.25, 1.0];
-let beatT = 0.4, beatI = 0, sinceBeat = 9, beatN = 0, env = 0;
+let outerBeatT = 0.4, outerBeatN = 0, outerSinceBeat = 9, outerEnv = 0;
+let sinceBeat = 9, beatN = 0, env = 0;
+let A = window.__haloAudio.getState(), audioDrive = 0, audioLight = 1, melodyTime = 0;
 function updateBeat(dt) {
-  beatT -= dt; sinceBeat += dt;
-  const effTempo = Math.max(0.15, C.tempo * haloTempoMult());
-  if (beatT <= 0) { beatT += PATTERN[beatI++ % PATTERN.length] * 0.92 / effTempo; sinceBeat = 0; beatN++; onBeat(); }
-  env = Math.exp(-sinceBeat * 4.5);
+  // The outer scene always follows the native clock, even during music.
+  outerSinceBeat += dt;
+  outerBeatT -= dt;
+  const nativeBeat = outerBeatT <= 0;
+  if (nativeBeat) {
+    const effTempo = Math.max(.15, C.tempo * haloTempoMult());
+    outerBeatT += PATTERN[outerBeatN++ % PATTERN.length] * .92 / effTempo;
+    outerSinceBeat = 0;
+    onOuterNativeBeat();
+  }
+  outerEnv = Math.exp(-outerSinceBeat * 4.5);
+  sinceBeat += dt;
+  audioDrive = window.__haloAudio.getImpact();
+  audioLight = 1 + audioDrive * (.32 * A.bass + .22 * A.high);
+  if (A.activity > .05 || A.beat) {
+    melodyTime += dt;
+    if (A.beat || (A.active && melodyTime > 1.8)) {
+      sinceBeat = melodyTime = 0;
+      beatN++;
+      onBeat(A.beat ? A.beatStrength : .32);
+    }
+  } else {
+    melodyTime = 0;
+    if (nativeBeat) { sinceBeat = 0; beatN++; onBeat(); }
+  }
+  const breath = Math.exp(-sinceBeat * 4.5);
+  env = Math.min(1, breath * (1 - A.activity) + audioDrive * (.35 * A.bass + .2 * A.energy + .65 * A.beatPulse));
 }
-function onBeat() {
-  // ring: kick every other beat → stepped, fast rotation
-  if (rot.t >= rot.dur && rot.hold <= 0) ringMove();
-  // comets come in bursts
-  const n = Math.round((beatN % 4 === 0 ? C.cometBurst : C.cometPerBeat) * rr(0.6, 1.4));
-  for (let i = 0; i < n; i++) setTimeout(spawnComet, i * rr(30, 90));
-  // web layers shimmer
-  layerEnv[(rnd() * 3) | 0] = 1;
-  if (beatN % 4 === 0) layerEnv = layerEnv.map(() => rr(0.6, 1));
+function onOuterNativeBeat() {
   // outer: travelling wave + random wedge hits
-  const dir = rnd() < 0.5 ? 1 : -1, big = beatN % 8 === 0;
+  const dir = rnd() < 0.5 ? 1 : -1, big = outerBeatN % 8 === 0;
   pulses.push({ c: dir > 0 ? -thS - 0.15 : thS + 0.15, v: dir * rr(0.7, 1.6) * (big ? 0.7 : 1), w: big ? rr(0.25, 0.4) : rr(0.05, 0.16), amp: big ? 1 : rr(0.45, 0.9), life: rr(1.2, 2.0), L: 0 });
   pulses.forEach(p => p.L || (p.L = p.life));
   onBeatOuter();
+}
+function onBeat(strength = 1) {
+  const kick = Math.min(1.3, strength * (1 - A.activity + audioDrive));
+  // ring: kick every other beat → stepped, fast rotation
+  if (rot.t >= rot.dur && rot.hold <= 0) ringMove();
+  // comets come in bursts
+  const n = Math.round(kick * (beatN % 4 === 0 ? C.cometBurst : C.cometPerBeat) * rr(0.6, 1.4));
+  for (let i = 0; i < n; i++) setTimeout(spawnComet, i * rr(30, 90));
+  // web layers shimmer
+  layerEnv[(rnd() * 3) | 0] = kick;
+  if (beatN % 4 === 0) layerEnv = layerEnv.map(() => kick * rr(0.6, 1));
   // ring cards (when Magpie is live, slots refresh incrementally on real requests)
   if (!halo.active) {
     for (let i = 0; i < Math.round(6 * C.dataFlicker); i++) pick(slots).c = null;
@@ -517,6 +572,15 @@ function onBeat() {
 
 /* ---------- camera: automatic push-in / pull-out shots ---------- */
 const cam = { x: 0, y: 0, z: 1 };
+const manualCam = window.__haloCam;
+function configureCamera() {
+  manualCam.configure({
+    enabled: C.camera, mode: C.camMode, pan: C.camPan, smooth: C.camSmooth,
+    manualZoom: C.camMode === 'manual' ? C.camManualZoom : undefined
+  }, cam);
+}
+configureCamera();
+let lanePad = 0, returnMargin = 0;
 let shots = [], shotI = 0, shotT = 0, camPhase = 'hold', camFrom = null;
 function buildShots() {
   const P = (a, r) => ({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
@@ -531,15 +595,25 @@ function buildShots() {
     { ...P(-0.12, RO + 40), z: 1.35, hold: 3.2 },
   ];
   shotI = 0; shotT = 0; camPhase = 'hold';
-  Object.assign(cam, shots[0]);
+  returnMargin = 0;
+  if (!manualCam.isManualActive() || !cam.x) Object.assign(cam, shots[0]);
 }
-function clampCam() {
+function clampCam(manualActive = false) {
   const hw = W / (2 * cam.z), hh = H / (2 * cam.z);
-  cam.x = Math.max(hw, Math.min(W - hw, cam.x));
-  cam.y = Math.max(hh, Math.min(H - hh, cam.y));
+  // Fade overscan with the return shot so an off-center 1x view never snaps.
+  const margin = (manualActive ? 1 : returnMargin) / Math.max(1, cam.z);
+  const mx = W * 0.16 * margin, my = H * 0.11 * margin;
+  cam.x = Math.max(hw - mx, Math.min(W - hw + mx, cam.x));
+  cam.y = Math.max(hh - my, Math.min(H - hh + my, cam.y));
 }
-function updateCam(dt) {
+function updateCam(dt, elapsed = dt) {
   if (!C.camera) { cam.x = W / 2; cam.y = H / 2; cam.z = 1; return; }
+  const state = manualCam.step(dt, cam, elapsed);
+  if (state === 'manual') { clampCam(true); return; }
+  if (state === 'return_to_auto') {
+    camPhase = 'move'; shotT = 0; camFrom = { ...cam }; returnMargin = 1;
+    return;
+  }
   const engage = halo.active ? halo.camEngage : 1;
   const effZoom = z => 1 + (zf(z) - 1) * (halo.active ? (0.1 + engage * 0.95) : 1);
   shotT += dt * (halo.active ? (0.35 + engage * 0.75) : 1);
@@ -558,6 +632,7 @@ function updateCam(dt) {
     if (shotT >= cur.hold) { camPhase = 'move'; shotT = 0; camFrom = { ...cam }; }
   } else {
     const dur = halo.active ? (2.2 + (1 - engage) * 1.4) : 2.2, e = easeIO(Math.min(1, shotT / dur));
+    if (returnMargin) returnMargin = 1 - e;
     const nz = effZoom(nxt.z);
     const lz = Math.log(Math.max(1, camFrom.z)) + (Math.log(Math.max(1, nz)) - Math.log(Math.max(1, camFrom.z))) * e;
     let z = Math.exp(lz);
@@ -589,14 +664,19 @@ function resizeStage() {
   ROT = r.height > r.width * 1.05; SW = r.width; SH = r.height;
   W = ROT ? r.height : r.width; H = ROT ? r.width : r.height;
   stage.width = SW * DPR; stage.height = SH * DPR;
+  lineRenderer?.resize(stage.width, stage.height);
   cx = W * (ROT ? -0.1 : 0.07); cy = H * 0.5;
   R = Math.max(H * 0.78, W * 0.30);
   RO = R + Math.max(90, Math.min(240, H * 0.3, W * 0.13)) * C.ringWidth;
+  // Keep the ring reference reachable from both sides on narrow stages.
+  cx = Math.min(cx, W * 0.68 - (R + RO) / 2);
   RMAX = Math.hypot(W - cx, H / 2) + 60;
-  thV = Math.asin(Math.min(1, (H / 2 + 60) / R));
-  thS = Math.asin(Math.min(1, (H / 2 + 40) / RO));
+  manualCam.setGeometry({ W, H, cx, cy, R, RO, rotated: ROT });
+  const padY = Math.max(80, H * 0.16);
+  thV = Math.asin(Math.min(1, (H / 2 + padY) / R));
+  thS = Math.asin(Math.min(1, (H / 2 + padY * 0.85) / RO));
   buildWeb(); buildLanes(); buildCards(); buildOuter();
-  trailC = mkd(2 * R + 4, 2 * R + 4, 1);
+  trailC = mkd(2 * R + 4, 2 * R + 4, Math.min(DPR, 1) * 0.65);
   farC = document.createElement('canvas'); farC.width = Math.max(1, Math.ceil(W * FS)); farC.height = Math.max(1, Math.ceil(H * FS)); farC.x = farC.getContext('2d');
   glowC = document.createElement('canvas');
   glowC.width = Math.max(1, Math.ceil(W / GS)); glowC.height = Math.max(1, Math.ceil(H / GS)); glowC.x = glowC.getContext('2d');
@@ -609,7 +689,7 @@ function resizeStage() {
 
 /* ---------- inner web ---------- */
 function buildWeb() {
-  const size = 2 * R + 4, d = 1;
+  const size = 2 * R + 4, d = Math.min(DPR, 1) * 0.75;
   webBase = mkd(size, size, d);
   webLayers = [0, 1, 2].map(() => mkd(size, size, d));
   const all = [webBase, ...webLayers];
@@ -756,31 +836,33 @@ function buildOuter() {
   ];
   wedges = strandLayers[2].wedges.concat(strandLayers[4].wedges);
   hazes = []; flares = [];
-  buildOuterGradients();
+  buildOuterGradients(true); // resizeStage already rebuilt the lanes
   for (let i = 0; i < 14; i++) spawnHaze(true);
   initFlyers();
 }
-function buildOuterGradients() {
-  GR = {};
-  const mkG = (stops, r1) => { const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, r1); stops.forEach(s => g.addColorStop(s[0], s[1])); return g; };
+const defaultGradients = {
+  s0: [[0, 'rgba(248,248,255,1)'], [0.35, 'rgba(228,226,242,.8)'], [1, 'rgba(190,190,214,.3)']],
+  s1: [[0, 'rgba(240,236,255,1)'], [0.3, 'rgba(196,182,244,.82)'], [1, 'rgba(160,140,228,.3)']],
+  s2: [[0, 'rgba(225,245,242,1)'], [0.3, 'rgba(176,214,210,.8)'], [1, 'rgba(140,180,186,.3)']],
+  h0: [[0, 'rgba(205,190,255,.95)'], [0.25, 'rgba(180,165,240,.7)'], [0.7, 'rgba(150,135,215,.25)'], [1, 'rgba(120,110,190,0)']],
+  h1: [[0, 'rgba(250,250,255,1)'], [0.2, 'rgba(225,225,240,.65)'], [0.65, 'rgba(200,200,225,.2)'], [1, 'rgba(180,180,210,0)']],
+  h2: [[0, 'rgba(200,230,228,.9)'], [0.25, 'rgba(170,205,210,.6)'], [0.7, 'rgba(140,170,185,.2)'], [1, 'rgba(120,150,170,0)']],
+};
+defaultGradients.f0 = defaultGradients.s0;
+defaultGradients.f1 = defaultGradients.s1;
+const gradientKeys = ['s0', 's1', 's2', 'h0', 'h1', 'h2', 'f0', 'f1'];
+function buildOuterGradients(lanesReady = false) {
+  const prevKey = halo.paletteKey;
   const pal = activeHaloPalette();
   halo.paletteKey = pal ? pal._key : 'default';
-  if (pal) {
-    GR.s0 = mkG(pal.s0, RMAX * 0.95);
-    GR.s1 = mkG(pal.s1, RMAX * 0.95);
-    GR.s2 = mkG(pal.s2, RMAX * 0.95);
-    GR.h0 = mkG(pal.h0, RMAX);
-    GR.h1 = mkG(pal.h1, RMAX);
-    GR.h2 = mkG(pal.h2, RMAX);
-    return;
-  }
-  GR.s0 = mkG([[0, 'rgba(248,248,255,1)'], [0.35, 'rgba(228,226,242,.8)'], [1, 'rgba(190,190,214,.3)']], RMAX * 0.95);
-  GR.s2 = mkG([[0, 'rgba(225,245,242,1)'], [0.3, 'rgba(176,214,210,.8)'], [1, 'rgba(140,180,186,.3)']], RMAX * 0.95);
-  GR.s1 = mkG([[0, 'rgba(240,236,255,1)'], [0.3, 'rgba(196,182,244,.82)'], [1, 'rgba(160,140,228,.3)']], RMAX * 0.95);
-  // haze tints: lavender / pale white / grey-teal
-  GR.h0 = mkG([[0, 'rgba(205,190,255,.95)'], [0.25, 'rgba(180,165,240,.7)'], [0.7, 'rgba(150,135,215,.25)'], [1, 'rgba(120,110,190,0)']], RMAX);
-  GR.h1 = mkG([[0, 'rgba(250,250,255,1)'], [0.2, 'rgba(225,225,240,.65)'], [0.65, 'rgba(200,200,225,.2)'], [1, 'rgba(180,180,210,0)']], RMAX);
-  GR.h2 = mkG([[0, 'rgba(200,230,228,.9)'], [0.25, 'rgba(170,205,210,.6)'], [0.7, 'rgba(140,170,185,.2)'], [1, 'rgba(120,150,170,0)']], RMAX);
+  if (!lanesReady && prevKey !== halo.paletteKey && W > 0 && H > 0) buildLanes();
+  const rows = gradientKeys.map(key => (pal || defaultGradients)[key]);
+  rows.forEach((stops, row) => {
+    const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, row < 3 || row >= 6 ? RMAX * 0.95 : RMAX);
+    for (const [offset, color] of stops) g.addColorStop(offset, color);
+    GR[gradientKeys[row]] = g;
+  });
+  lineRenderer?.setGradients(rows);
 }
 function spawnHaze(init) {
   const k = rnd();
@@ -794,11 +876,15 @@ function spawnFlare(a) {
   flares.push({ a: a == null ? rr(-thS, thS) * 0.95 - ringRot : a, w: rr(0.006, 0.04), len: rr(18, 110), age: 0, life: rr(0.2, 0.55), alpha: rr(0.6, 1) });
 }
 function buildLanes() {
-  laneC = mkd(W, H, DPR);
+  const pal = activeHaloPalette();
+  const laneCol = pal ? pal.lane : '210,205,235';
+  lanePad = Math.ceil(Math.max(W, H) * 0.18);
+  laneC = mkd(W + lanePad * 2, H + lanePad * 2, Math.max(0.5, DPR * 0.5));
   const x = laneC.x;
+  x.translate(lanePad, lanePad);
   for (let i = 0; i < 700; i++) {
     const a = rr(-thS, thS);
-    x.strokeStyle = `rgba(210,205,235,${rr(0.01, 0.035)})`; x.lineWidth = rr(0.5, 1);
+    x.strokeStyle = `rgba(${laneCol},${pal ? rr(0.012, 0.042) : rr(0.01, 0.035)})`; x.lineWidth = rr(0.5, 1);
     const r0 = RO + 4, r1 = rr(RO + 60, RMAX * 0.8);
     x.beginPath(); x.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); x.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); x.stroke();
   }
@@ -810,7 +896,7 @@ function updateOuter(dt) {
     for (const w of Lr.wedges) {
       const am = normA((w.i0 + w.n / 2) * Lr.step + rot);
       w.vis = Math.abs(am) < thS + 0.2;
-      w.flow += dt * w.dsp * (0.45 + 2.2 * env);
+      w.flow += dt * w.dsp * (0.45 + 2.2 * outerEnv);
       if (!w.vis) { w.len *= 0.98; continue; }
       let p = 0;
       for (const pl of pulses) { const f = Math.min(1, pl.life / 0.5) * Math.min(1, (pl.L - pl.life) / 0.15 + 0.3); p += pl.amp * f * Math.exp(-(((am - pl.c) / pl.w) ** 2)); }
@@ -843,7 +929,7 @@ function onBeatOuter() {
   onBeatFlyers();
   for (let i = 0; i < 2 + (rnd() * 5 | 0); i++) { const w = pick(wedges); w.kick = rr(0.4, 1); if (rnd() < 0.5) w.prof = makeProfile(w.n); }
   for (let i = 0; i < 2; i++) { const w = pick(wedges); w.lum = rnd() < 0.4 ? rr(0.8, 1) : rr(0.25, 0.6); }
-  const nh = beatN % 4 === 0 ? 5 + (rnd() * 4 | 0) : 1 + (rnd() * 3 | 0);
+  const nh = outerBeatN % 4 === 0 ? 5 + (rnd() * 4 | 0) : 1 + (rnd() * 3 | 0);
   for (let i = 0; i < Math.round(nh * C.hazeCount / 8); i++) spawnHaze(false);
   const nf = Math.round((1 + (rnd() * 4 | 0)) * C.flareRate);
   for (let i = 0; i < nf; i++) spawnFlare(hazes.length && rnd() < 0.6 ? pick(hazes).a : null);
@@ -854,6 +940,31 @@ function hazeEnv(h) {
   return a * o * (0.85 + 0.15 * Math.sin(h.age * 30));      // slight flicker
 }
 const EDGE_A = [0.28, 0.62, 1];
+// Share buckets only within a compositing plane. Group subpixel strokes by
+// coverage (alpha × width), retaining their mean opacity and total coverage.
+const beamBins = Array.from({ length: 15 }, () => ({ xy: [], alpha: 0, coverage: 0 }));
+function addBeam(bin, x, y, x1, y1, alpha, width) {
+  if (alpha <= 0) return;
+  bin.xy.push(x, y, x1, y1);
+  bin.alpha += alpha;
+  bin.coverage += alpha * width;
+}
+function flushBeams(group = 's') {
+  if (gpuLines) return;
+  for (let i = 0; i < beamBins.length; i++) {
+    const bin = beamBins[i], xy = bin.xy;
+    if (!xy.length) continue;
+    S.strokeStyle = GR[group + (i % 3)];
+    S.globalAlpha = Math.min(1, bin.alpha * 4 / xy.length);
+    S.lineWidth = bin.coverage / bin.alpha;
+    S.beginPath();
+    for (let j = 0; j < xy.length; j += 4) {
+      S.moveTo(xy[j], xy[j + 1]); S.lineTo(xy[j + 2], xy[j + 3]);
+    }
+    S.stroke();
+    xy.length = bin.alpha = bin.coverage = 0;
+  }
+}
 function drawStrands(Lr, collect) {
   const span = RMAX - RO - 20, r0 = RO + 3, rot = ringRot * Lr.rotK + Lr.off;
   const lenM = halo.active ? (0.78 + halo.load * 0.28 + halo.burst * 0.34) : 1;
@@ -869,16 +980,27 @@ function drawStrands(Lr, collect) {
     const alpha = Math.min(1, w.lum * Lr.lumK * (0.3 + 0.7 * Math.min(1, w.len * 1.8)) * C.beamBright * brtM * (Lr.dyn === 'bounce' ? C.beamBounce : 1));
     if (alpha < 0.005) continue;
     const lwW = Lr.lw * w.lwK * C.beamWidth;
-    const paths = [new Path2D(), new Path2D(), new Path2D()];
+    const glow = w.lum > 0.85 ? Math.min(1, alpha * 0.06 * C.beamGlow * glwM) : 0;
     for (let k = 0; k < w.n; k++) {
       const a = a0 + (k + 0.5) * Lr.step, ca = Math.cos(a), sa = Math.sin(a);
       const edge = Math.sin(Math.PI * (k + 0.5) / w.n), b = edge < 0.38 ? 0 : edge < 0.72 ? 1 : 2;
       const pr = w.prof[k];
       const l = L * pr * (0.5 + 0.5 * Math.sqrt(edge)) * (0.92 + 0.08 * Math.sin(T * w.pf[k] + w.pp[k]));
       const solid = l * (Lr.solidK + 0.3 * pr * (1 - Lr.solidK));
-      paths[b].moveTo(cx + ca * r0, cy + sa * r0); paths[b].lineTo(cx + ca * (r0 + solid), cy + sa * (r0 + solid));
+      const da = alpha * EDGE_A[b];
+      const x = cx + ca * r0, y = cy + sa * r0;
+      const x1 = cx + ca * (r0 + solid), y1 = cy + sa * (r0 + solid);
+      if (gpuLines) {
+        gpuLines.add(x, y, x1, y1, lwW, da * beamScale, w.tint, RMAX * 0.95);
+        if (b === 2 && glow > 0) gpuLines.add(x, y, x1, y1, lwW * 2.5, glow * beamScale, w.tint, RMAX * 0.95);
+      } else {
+        const coverage = da * w.lwK * Lr.lw;
+        const level = coverage < 0.12 ? 0 : coverage < 0.34 ? 1 : coverage < 0.75 ? 2 : 3;
+        addBeam(beamBins[level * 3 + w.tint], x, y, x1, y1, da, lwW);
+        if (b === 2 && glow > 0) addBeam(beamBins[12 + w.tint], x, y, x1, y1, glow, lwW * 2.5);
+      }
       if (!collect) continue;
-      const tail = l - solid, da = alpha * EDGE_A[b];
+      const tail = l - solid;
       if (tail > 6) for (let d = 0; d < 2; d++) {
         const ph = (w.flow + w.ds[k] + d * 0.5) % 1;
         const s0 = solid + tail * ph, s1 = Math.min(l, s0 + 3 + tail * 0.22 * (1 - ph * 0.5));
@@ -886,18 +1008,29 @@ function drawStrands(Lr, collect) {
       }
       if ((k + (T * 12 | 0)) % 4 === 0) collect.tip.push(ca, sa, l, da);
     }
-    S.strokeStyle = GR['s' + w.tint]; S.lineWidth = lwW;
-    for (let b = 0; b < 3; b++) { S.globalAlpha = alpha * EDGE_A[b]; S.stroke(paths[b]); }
-    if (w.lum > 0.85 && C.beamGlow > 0) { S.globalAlpha = Math.min(1, alpha * 0.06 * C.beamGlow * glwM); S.lineWidth = lwW * 2.5; S.stroke(paths[2]); }
   }
 }
 const hash = x => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };
-function radialLines(a0, a1, st, r0, L, seed, lo) {
-  S.beginPath();
+// Three fine alpha levels per tint, with one soft glow pass per tint.
+function addBundle(h, length, level, alpha, flare, tint) {
+  const r0 = RO + 3, angle = h.a + ringRot, step = OSTEP * (flare ? 0.45 : 0.55);
+  const lo = flare ? 0.4 : 0.45;
+  const fine = beamBins[level * 3 + tint], glow = beamBins[12 + tint];
+  const fineAlpha = Math.min(1, alpha * (flare ? 1 : 0.6));
+  const glowAlpha = Math.min(1, alpha * (flare ? 0.06 : 0.05));
   let k = 0;
-  for (let a = a0; a < a1; a += st, k++) {
-    const l = L * (lo + (1 - lo) * hash(k + seed)), ca = Math.cos(a), sa = Math.sin(a);
-    S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * (r0 + l), cy + sa * (r0 + l));
+  for (let a = angle - h.w / 2; a < angle + h.w / 2; a += step, k++) {
+    const r1 = r0 + length * (lo + (1 - lo) * hash(k + h.seed));
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const x = cx + ca * r0, y = cy + sa * r0, x1 = cx + ca * r1, y1 = cy + sa * r1;
+    if (gpuLines) {
+      // The original haze and flare bundles use the strand tint mapping.
+      gpuLines.add(x, y, x1, y1, flare ? 2.6 : 2.2, glowAlpha * beamScale, tint, RMAX * 0.95);
+      gpuLines.add(x, y, x1, y1, flare ? 0.8 : 0.55, fineAlpha * beamScale, tint, RMAX * 0.95);
+    } else {
+      addBeam(fine, x, y, x1, y1, fineAlpha, flare ? 0.8 : 0.55);
+      addBeam(glow, x, y, x1, y1, glowAlpha, flare ? 2.6 : 2.2);
+    }
   }
 }
 /* ---- fly-out streaks: shoot outward and never retract, interleaved with the beams ----
@@ -929,7 +1062,7 @@ function initFlyers() {
 }
 function updateFlyers(dt) {
   for (const b of flyBands) { b.life -= dt; if (b.life <= 0) Object.assign(b, newFlyBand()); }
-  const k = (0.7 + 0.9 * env) * C.flyerSpeed;
+  const k = (0.7 + 0.9 * outerEnv) * C.flyerSpeed;
   for (let i = flyers.length - 1; i >= 0; i--) {
     const f = flyers[i];
     f.r += f.sp * dt * k;
@@ -937,82 +1070,86 @@ function updateFlyers(dt) {
   }
 }
 function onBeatFlyers() {
-  const n = Math.round((beatN % 4 === 0 ? 3 + (rnd() * 2 | 0) : 1 + (rnd() * 2 | 0)) * C.burstRate);
+  const n = Math.round((outerBeatN % 4 === 0 ? 3 + (rnd() * 2 | 0) : 1 + (rnd() * 2 | 0)) * C.burstRate);
   for (let i = 0; i < n; i++) setTimeout(spawnFlyBurst, i * rr(20, 120));
 }
 const FLY_A = [0.16, 0.36, 0.7];
 function drawFlyers(bursts) {
-  const buckets = {};
+  const pal = activeHaloPalette();
+  const alphaScale = bursts && pal ? pal.burstAlphaScale : 1;
+  const bright = bursts ? C.burstBright : C.flyerBright;
   for (const f of flyers) {
     if (f.burst !== bursts) continue;
     const a = normA(f.a + ringRot);
     if (a < -thS - 0.05 || a > thS + 0.05) continue;
-    const key = f.tint * 10 + f.lv + (f.lw > 1.15 ? 100 : 0) + (f.burst ? 1000 : 0);
-    (buckets[key] || (buckets[key] = [])).push(f, a);
-  }
-  for (const key in buckets) {
-    const arr = buckets[key], f0 = arr[0];
-    S.strokeStyle = f0.tint ? GR.s1 : GR.s0; S.globalAlpha = Math.min(1, FLY_A[f0.lv] * (f0.burst ? C.burstBright : C.flyerBright)); S.lineWidth = ((key % 1000) >= 100 ? 1.5 : 0.8) * C.flyerWidth;
-    S.beginPath();
-    for (let i = 0; i < arr.length; i += 2) {
-      const f = arr[i], a = arr[i + 1], r0 = Math.max(RO + 3, f.r - f.len), r1 = f.r;
-      if (r1 <= r0) continue;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * r1, cy + sa * r1);
+    const r0 = Math.max(RO + 3, f.r - f.len), r1 = f.r;
+    if (r1 <= r0) continue;
+    const ca = Math.cos(a), sa = Math.sin(a), thick = f.lw > 1.15;
+    const alpha = Math.min(1, FLY_A[f.lv] * bright) * alphaScale;
+    if (gpuLines) {
+      gpuLines.add(cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1,
+        (thick ? 1.5 : 0.8) * C.flyerWidth, alpha * beamScale, 6 + f.tint, RMAX * 0.95);
+      continue;
     }
-    S.stroke();
+    const level = (thick ? 2 : 1) * alpha;
+    const bin = beamBins[(level < 0.65 ? 0 : level < 1.4 ? 3 : 6) + f.tint];
+    addBeam(bin, cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1, alpha, (thick ? 1.5 : 0.8) * C.flyerWidth);
   }
+  flushBeams('f');
   S.globalAlpha = 1;
 }
 function drawOuterFar() {
-  const span = RMAX - RO - 20, r0 = RO + 3;
-  // haze bundles 鈥?very dense, faint lines that merge into soft bands
+  const span = RMAX - RO - 20;
   for (const h of hazes) {
     const e = hazeEnv(h); if (e <= 0.01) continue;
     if (h.seed === undefined) h.seed = rnd() * 1000;
-    const L = h.cur * span;
-    radialLines(h.a + ringRot - h.w / 2, h.a + ringRot + h.w / 2, OSTEP * 0.55, r0, L, h.seed, 0.45);
-    S.strokeStyle = GR['s' + (h.tint === 1 ? 0 : h.tint === 2 ? 2 : 1)];
-    S.globalAlpha = Math.min(1, h.alpha * e * 0.05 * C.hazeBright); S.lineWidth = 2.2; S.stroke();
-    S.globalAlpha = Math.min(1, h.alpha * e * 0.6 * C.hazeBright); S.lineWidth = 0.55; S.stroke();
+    const a = h.alpha * e, tint = h.tint === 1 ? 0 : h.tint === 2 ? 2 : 1;
+    addBundle(h, h.cur * span, a < 0.10 ? 0 : a < 0.23 ? 1 : 2, a * C.hazeBright, false, tint);
   }
+  flushBeams();
   drawStrands(strandLayers[0], null);   // far strands
   drawStrands(strandLayers[1], null);   // mid strands
+  flushBeams();
   drawFlyers(false);                    // single fly-outs live in the background
   S.globalAlpha = 1;
 }
 function drawOuterNear() {
   const r0 = RO + 3;
   const col = { dash: [], tip: [] };
+  const pal = activeHaloPalette();
+  const dashStyle = pal ? pal.dashStyle : packedLineColor(255, 255, 255);
   drawStrands(strandLayers[2], col);
   drawStrands(strandLayers[4], col);   // wave / rebound layer
   drawStrands(strandLayers[3], null);   // near thick strokes
-  S.strokeStyle = '#fff'; S.lineWidth = 1.05;
+  flushBeams();
+  S.strokeStyle = pal ? pal.dashCss : '#fff'; S.lineWidth = 1.05;
   for (const lv of [0.35, 0.65, 1]) {
-    S.globalAlpha = Math.min(1, lv * C.dashBright); S.beginPath();
+    const dashAlpha = Math.min(1, lv * C.dashBright);
+    if (!gpuLines) { S.globalAlpha = dashAlpha; S.beginPath(); }
     const dp = col.dash;
     for (let i = 0; i < dp.length; i += 5) {
       const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
-      S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2])); S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
+      const x = cx + dp[i] * (r0 + dp[i + 2]), y = cy + dp[i + 1] * (r0 + dp[i + 2]);
+      const x1 = cx + dp[i] * (r0 + dp[i + 3]), y1 = cy + dp[i + 1] * (r0 + dp[i + 3]);
+      if (gpuLines) gpuLines.add(x, y, x1, y1, 1.05, dashAlpha, dashStyle, 0);
+      else { S.moveTo(x, y); S.lineTo(x1, y1); }
     }
-    S.stroke();
+    if (!gpuLines) S.stroke();
   }
-  S.fillStyle = '#fff';
+  S.fillStyle = pal ? pal.tipCss : '#fff';
   for (let i = 0; i < col.tip.length; i += 4) {
     S.globalAlpha = Math.min(1, col.tip[i + 3] * 1.2);
     const r = r0 + col.tip[i + 2];
     S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6);
   }
   drawFlyers(true);                     // burst packets are in the foreground
-  S.strokeStyle = GR.s0;
   for (const f of flares) {
     if (f.seed === undefined) f.seed = rnd() * 1000;
     const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
     const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)));
-    radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.45, r0, L, f.seed, 0.4);
-    S.globalAlpha = Math.min(1, e * 0.06 * C.flareBright); S.lineWidth = 2.6; S.stroke();
-    S.globalAlpha = Math.min(1, e * C.flareBright); S.lineWidth = 0.8; S.stroke();
+    addBundle(f, L, e < 0.1 ? 0 : e < 0.4 ? 1 : 2, e * C.flareBright, true, 0);
   }
+  flushBeams();
   S.globalAlpha = 1;
 }
 
@@ -1043,7 +1180,7 @@ function drawBokeh(dt) {
     if (b.x < -0.15 * W) b.x += 1.3 * W; if (b.x > 1.15 * W) b.x -= 1.3 * W;
     if (b.y < -0.15 * H) b.y += 1.3 * H; if (b.y > 1.15 * H) b.y -= 1.3 * H;
     const sx = (b.x - W / 2 - ox) * z + W / 2, sy = (b.y - H / 2 - oy) * z + H / 2, r = b.r * z;
-    S.globalAlpha = Math.min(1, b.a * C.bokehBright * (0.75 + 0.25 * Math.sin(T * 0.8 + b.ph)) * (1 + env * 0.3));
+    S.globalAlpha = Math.min(1, b.a * C.bokehBright * audioLight * (0.75 + 0.25 * Math.sin(T * 0.8 + b.ph)) * (1 + env * 0.3));
     S.drawImage(bokehSpr, sx - r * b.st, sy - r, 2 * r * b.st, 2 * r);
   }
   S.globalAlpha = 1; S.globalCompositeOperation = 'source-over';
@@ -1362,13 +1499,81 @@ function renderSlot(s) {
 }
 function rimW() { return Math.max(3, (RO - R) * 0.065 * C.rimWidth); }
 function drawRing(dt) {
-  const band = RO - R;
+  const breath = 1 + .0025 * audioDrive * A.beatPulse;
+  const band = RO - R, RB = rimW();
+  const maxTick = Math.min(band * 0.145, RB * 1.55);
+  const spectrum = C.audioReact > 0 && C.audioSpectrum > 0 && A.activity > .01;
   S.globalCompositeOperation = 'source-over';
-  S.save(); S.translate(cx, cy);
+  S.save(); S.translate(cx, cy); S.scale(breath, breath);
   S.imageSmoothingEnabled = true;
   if ('imageSmoothingQuality' in S) S.imageSmoothingQuality = 'high';
   S.beginPath(); S.arc(0, 0, RO, 0, TAU); S.arc(0, 0, R, 0, TAU, true);
   S.fillStyle = '#040506'; S.fill('evenodd');
+  // Paint stereo ticks behind the cards, then frame them with the rulers and arcs.
+  const tick = (step, fn) => {
+    const n0 = Math.floor((-thV - 0.05 - ringRot) / step), n1 = Math.ceil((thV + 0.05 - ringRot) / step);
+    for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n, a); }
+  };
+  const pal = activeHaloPalette();
+  const rimCol = pal ? pal.rim : '232,235,242';
+  const rimBoost = (halo.active ? 1 + halo.outBright * 0.35 : 1)
+    * (spectrum ? 1 + audioDrive * A.energy * 0.35 : 1);
+  // inner + outer rim bands: Nyquist-safe angular step prevents moire beating while keeping technical ticks
+  const minRimStep = 2.2 / Math.max(200, R);
+  const rimStep = Math.max(minRimStep, (0.24 / Math.max(0.3, C.rimDensity)) * Math.PI / 180);
+  S.beginPath();
+  const glowStyle = pal ? pal.rimStyle : packedLineColor(232, 235, 242);
+  const coreStyle = pal ? pal.rimStyle : packedLineColor(240, 242, 248);
+  const glowAlpha = Math.min(1, 0.06 * C.rimBright * rimBoost);
+  const coreAlpha = Math.min(1, 0.85 * C.rimBright * rimBoost);
+  const glowWidth = (1.4 + 1.6 * C.rimBright) * breath;
+  function rimSegment(ca, sa, start, end) {
+    const x = cx + ca * start * breath, y = cy + sa * start * breath;
+    const x1 = cx + ca * end * breath, y1 = cy + sa * end * breath;
+    gpuLines.add(x, y, x1, y1, glowWidth, glowAlpha, glowStyle, 0);
+    gpuLines.add(x, y, x1, y1, 0.85 * breath, coreAlpha, coreStyle, 0);
+  }
+  tick(rimStep, (ca, sa, n, a) => {
+    const major = n % 6 === 0;
+    const hi = hash(n), ho = hash(n + 77);
+    const baseI = major ? RB : RB * (0.5 + 0.35 * hi);
+    const baseO = major ? RB : RB * (0.5 + 0.35 * ho);
+    let li = baseI, lo = baseO;
+    if (spectrum) {
+      const u = Math.min(1, Math.abs(a) / Math.max(.01, thV));
+      const vL = window.__haloAudio.sampleRim(u, 0), vR = window.__haloAudio.sampleRim(u, 1);
+      const floor = major ? 0.24 : 0.14;
+      const dynI = Math.min(maxTick, RB * (floor + 1.11 * audioDrive * Math.pow(vL, .88) * (.88 + .12 * hi)));
+      const dynO = Math.min(maxTick, RB * (floor + 1.11 * audioDrive * Math.pow(vR, .88) * (.88 + .12 * ho)));
+      li += (dynI - baseI) * A.activity;
+      lo += (dynO - baseO) * A.activity;
+    }
+    if (gpuLines) {
+      rimSegment(ca, sa, R + 1.5, R + 1.5 + li);
+      rimSegment(ca, sa, RO - 1.5, RO - 1.5 - lo);
+    } else {
+      S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
+      S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
+    }
+  });
+  if (gpuLines) {
+    // The rulers sit outside the card band, so they share the tick pass.
+    const rulerStyle = pal ? pal.rimStyle : packedLineColor(230, 233, 240);
+    const ruler = (ca, sa, start, end) => {
+      gpuLines.add(cx + ca * start * breath, cy + sa * start * breath,
+        cx + ca * end * breath, cy + sa * end * breath, 0.6 * breath, 0.5, rulerStyle, 0);
+    };
+    tick(Math.PI / 180, (ca, sa) => ruler(ca, sa, R - 2, R - 5));
+    tick(0.25 * Math.PI / 180, (ca, sa, n) => {
+      const m = ((n % 20) + 20) % 20;
+      ruler(ca, sa, RO + 2, RO + 2 + (m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5));
+    });
+    compositeLines(S_MAIN);
+  } else {
+    S.globalCompositeOperation = 'lighter';
+    S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.065 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.8 * C.rimBright; S.stroke();
+    S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; S.stroke();
+  }
   const effScale = cam.z * DPR;
   let regen = halo.active ? 2 : 1;
   let slotBudget = 2;
@@ -1394,50 +1599,31 @@ function drawRing(dt) {
     if (s.flash > 0.02) { S.globalCompositeOperation = 'lighter'; S.globalAlpha = s.flash; S.drawImage(img, R, -hh / 2, band, hh); S.globalAlpha = 1; S.globalCompositeOperation = 'source-over'; }
     S.restore();
   }
-  // rulers & rim bands (all rotate with the ring)
-  const tick = (step, fn) => {
-    const n0 = Math.floor((-thV - 0.05 - ringRot) / step), n1 = Math.ceil((thV + 0.05 - ringRot) / step);
-    for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n); }
-  };
-  const RB = rimW();
-  const pal = activeHaloPalette();
-  const rimCol = pal ? pal.rim : '232,235,242';
-  const rimBoost = halo.active ? (1 + halo.outBright * 0.35) : 1;
-  // inner + outer rim bands: Nyquist-safe angular step prevents moire beating while keeping technical ticks
-  const minRimStep = 2.2 / Math.max(200, R);
-  const rimStep = Math.max(minRimStep, (0.24 / Math.max(0.3, C.rimDensity)) * Math.PI / 180);
-  S.beginPath();
-  tick(rimStep, (ca, sa, n) => {
-    const m = ((n % 6) + 6) % 6;
-    const li = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n));
-    const lo = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n + 77));
-    S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
-    S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
-  });
-  S.globalCompositeOperation = 'lighter';
-  S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.065 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.8 * C.rimBright; S.stroke();
-  S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; S.stroke();
   // rims
   const arc = (r, lw, a) => { S.strokeStyle = `rgba(${rimCol},${a})`; S.lineWidth = lw; S.beginPath(); S.arc(0, 0, r, -thV, thV); S.stroke(); };
   arc(R, 1.5, 1); arc(R + RB + 3, 0.6, 0.6); arc(RO - RB - 3, 0.6, 0.55);
   S.globalCompositeOperation = 'lighter'; arc(RO, 3.5, 0.1); S.globalCompositeOperation = 'source-over';
   arc(RO, 1.3, 0.95);
-  S.beginPath();
-  tick(1 * Math.PI / 180, (ca, sa) => { S.moveTo(ca * (R - 2), sa * (R - 2)); S.lineTo(ca * (R - 5), sa * (R - 5)); });
-  tick(0.25 * Math.PI / 180, (ca, sa, n) => {
-    const m = ((n % 20) + 20) % 20, L = m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5;
-    S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
-  });
-  S.strokeStyle = 'rgba(230,233,240,.5)'; S.lineWidth = 0.6; S.stroke();
+  if (!gpuLines) {
+    S.beginPath();
+    tick(1 * Math.PI / 180, (ca, sa) => { S.moveTo(ca * (R - 2), sa * (R - 2)); S.lineTo(ca * (R - 5), sa * (R - 5)); });
+    tick(0.25 * Math.PI / 180, (ca, sa, n) => {
+      const m = ((n % 20) + 20) % 20, L = m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5;
+      S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
+    });
+    S.strokeStyle = pal ? `rgba(${pal.rim},.5)` : 'rgba(230,233,240,.5)'; S.lineWidth = 0.6; S.stroke();
+  }
   S.restore();
 }
 
 /* ---------- frame ---------- */
-function drawStage(dt) {
+function drawStage(dt, elapsed) {
   updateHaloState(dt);
-  updateBeat(dt); updateCam(dt); updateOuter(dt);
+  A = window.__haloAudio.update(dt);
+  updateMusicEQ(A);
+  updateBeat(dt); updateCam(dt, elapsed); updateOuter(dt);
   if (rnd() < dt * C.cometTrickle * (halo.active ? (0.45 + halo.load * 0.9) : 1)) spawnComet();
-  webRot += dt * (0.03 + env * 0.12) * C.webSpin * (halo.active ? (0.45 + halo.load * 0.85) : 1);
+  webRot += dt * (0.03 + env * 0.12 + audioDrive * A.mid * .08) * C.webSpin * (halo.active ? (0.45 + halo.load * 0.85) : 1);
   updateRing(dt);
   for (let k = 0; k < 3; k++) layerEnv[k] *= Math.exp(-dt * 2.2);
 
@@ -1462,13 +1648,13 @@ function drawStage(dt) {
   S.globalCompositeOperation = 'lighter';
   const webPulseK = halo.active ? (0.35 + webCache * 0.95) : 1;
   for (let k = 0; k < webLayers.length; k++) {
-    const al = Math.min(1, (C.webPulseBase + C.webPulseAmp * layerEnv[k]) * webPulseK);
+    const al = Math.min(1, (C.webPulseBase + C.webPulseAmp * (layerEnv[k] + audioDrive * A.mid * .32)) * webPulseK);
     if (al > 0.02) { S.globalAlpha = al; S.drawImage(webLayers[k], -R - 2, -R - 2, ws, ws); }
   }
   S.globalAlpha = 1;
 
   // runners: speed surges on the beat (batched into 2 Path2D strokes instead of N per-runner strokes)
-  const tx = trailC.x, surge = 0.5 + 2.5 * env;
+  const tx = trailC.x, surge = 0.5 + 2.5 * env + audioDrive * A.mid;
   while (runners.length < C.runnerCount) runners.push(newRunner(true));
   if (runners.length > C.runnerCount) runners.length = Math.max(0, Math.round(C.runnerCount));
   tx.globalCompositeOperation = 'destination-out';
@@ -1537,16 +1723,31 @@ function drawStage(dt) {
 
   // outer wedges
   S.globalCompositeOperation = 'lighter';
-  S.drawImage(laneC, 0, 0, W, H);
-  // far outer layers → half-res buffer (skip completely when depthDim is 0)
+  S.drawImage(laneC, -lanePad, -lanePad, W + lanePad * 2, H + lanePad * 2);
+  gpuLines = lineRenderer?.supported ? lineRenderer : null;
+  const tinted = activeHaloPalette()?.chroma > 0;
   if (C.depthDim > 0.01) {
-    const F = farC.x;
-    F.setTransform(1, 0, 0, 1, 0, 0); F.globalAlpha = 1; F.globalCompositeOperation = 'source-over'; F.clearRect(0, 0, farC.width, farC.height);
-    camT(F, FS); F.globalCompositeOperation = 'lighter';
-    S = F; drawOuterFar(); S = S_MAIN;
-    S.save(); setXf(S, DPR, 1, 0, 0); S.globalCompositeOperation = 'lighter';
-    S.globalAlpha = Math.min(1, C.depthDim); S.drawImage(farC, 0, 0, W, H);
-    S.restore();
+    const blur = HAS_FILTER && C.depthBlur > 0.01;
+    if (gpuLines && !blur) {
+      // Additive far and near lines can share one upload and composite.
+      beamScale = Math.min(1, C.depthDim);
+      drawOuterFar();
+      beamScale = 1;
+    } else {
+      const F = farC.x;
+      F.setTransform(1, 0, 0, 1, 0, 0); F.clearRect(0, 0, farC.width, farC.height);
+      if (gpuLines) {
+        drawOuterFar();
+        compositeLines(F, tinted);
+      } else {
+        camT(F, FS); F.globalCompositeOperation = tinted ? 'source-over' : 'lighter';
+        S = F; drawOuterFar(); S = S_MAIN;
+      }
+      S.save(); setXf(S, DPR, 1, 0, 0);
+      if (blur) S.filter = `blur(${C.depthBlur}px)`;
+      S.globalAlpha = Math.min(1, C.depthDim); S.drawImage(farC, 0, 0, W, H);
+      S.restore();
+    }
   }
   // atmosphere: faint scattered light just beyond the ring
   if (C.atmos > 0) {
@@ -1558,7 +1759,10 @@ function drawStage(dt) {
     ag.addColorStop(0, `rgba(${a0},${Math.min(1, 0.07 * C.atmos * atmBrt)})`); ag.addColorStop(0.4, `rgba(${a1},${Math.min(1, 0.028 * C.atmos * atmBrt)})`); ag.addColorStop(1, 'rgba(0,0,0,0)');
     S.globalAlpha = 1; S.fillStyle = ag; S.beginPath(); S.arc(cx, cy, RMAX, 0, TAU); S.arc(cx, cy, RO, 0, TAU, true); S.fill('evenodd');
   }
+  if (!gpuLines && tinted) S.globalCompositeOperation = 'source-over';
   drawOuterNear();
+  if (gpuLines) compositeLines(S_MAIN, tinted);
+  else if (tinted) S.globalCompositeOperation = 'lighter';
 
   drawRing(dt);
 
@@ -1572,9 +1776,9 @@ function drawStage(dt) {
     setXf(S, DPR, 1, 0, 0);
     S.globalCompositeOperation = 'lighter';
     S.imageSmoothingEnabled = true;
-    S.globalAlpha = Math.min(1, 0.52 * C.glow);
+    S.globalAlpha = Math.min(1, 0.45 * C.glow);
     S.drawImage(glowC, 0, 0, glowC.width * GS, glowC.height * GS);
-    S.globalAlpha = Math.min(1, 0.65 * C.glow);
+    S.globalAlpha = Math.min(1, 0.62 * C.glow);
     S.drawImage(glowBlurC, 0, 0, glowC.width * GS, glowC.height * GS);
   }
   S.globalAlpha = 1; S.globalCompositeOperation = 'source-over';
@@ -1600,14 +1804,19 @@ new ResizeObserver(() => {
   calloutWidth = chkEl.offsetWidth;
   calloutHeight = chkEl.offsetHeight;
 }).observe(chkEl);
+let lastBx, lastBy;
 function drawCallout() {
-  chkEl.style.display = ROT ? 'none' : '';
+  if ((chkEl.style.display === 'none') !== ROT) chkEl.style.display = ROT ? 'none' : '';
   if (ROT) return;
   const a = -thS * 0.32;
   const anchor = toScreen(cx + Math.cos(a) * (RO + 30), cy + Math.sin(a) * (RO + 30));
   const box = toScreen(cx + Math.cos(a) * (RO + 30) + 120, cy + Math.sin(a) * (RO + 30) - 40);
   const bx = Math.min(W - calloutWidth - 12, Math.max(8, box.x)), by = Math.min(H - calloutHeight - 12, Math.max(40, box.y));
-  chkEl.style.transform = `translate(${bx}px,${by}px)`;
+  const px = Math.round(bx * 10) / 10, py = Math.round(by * 10) / 10;
+  if (px !== lastBx || py !== lastBy) {
+    chkEl.style.transform = `translate(${px}px,${py}px)`;
+    lastBx = px; lastBy = py;
+  }
   S.strokeStyle = 'rgba(230,233,238,.55)'; S.lineWidth = 0.8;
   S.beginPath(); S.moveTo(anchor.x, anchor.y); S.lineTo(bx, by + 12); S.stroke();
   S.fillStyle = '#fff'; S.fillRect(anchor.x - 1.5, anchor.y - 1.5, 3, 3);
@@ -1731,11 +1940,13 @@ const cAdv = document.getElementById('cAdv'), cDiff = document.getElementById('c
 let advP = [];
 function resizePanels() {
   [cAdv, cDiff, cVal, cIdx].forEach(fit);
+  cDiff.diffKey = cIdx.idxKey = null;
   advP = Array.from({ length: 320 }, () => ({ x: rnd() * cAdv.w, y: rnd() * cAdv.h, l: rnd() * 3 }));
   valBuf = [[], [], []];
 }
 let T = 0;
 const flow = (x, y) => Math.sin(x * 0.035 + T * 0.6) * Math.cos(y * 0.05 - T * 0.4) * Math.PI + Math.sin((x + y) * 0.01 + T * 0.2);
+let advGrid;
 function drawAdv(dt) {
   if (window.__magpieActive && typeof window.__drawMagpieAdv === 'function') {
     window.__drawMagpieAdv(cAdv, dt, T);
@@ -1743,8 +1954,14 @@ function drawAdv(dt) {
   }
   const x = cAdv.x, w = cAdv.w, h = cAdv.h;
   x.fillStyle = 'rgba(14,15,18,0.22)'; x.fillRect(0, 0, w, h);
-  x.fillStyle = 'rgba(120,125,135,.25)';
-  for (let i = 6; i < w; i += 12) for (let j = 6; j < h; j += 12) x.fillRect(i, j, 1, 1);
+  if (!advGrid || advGrid.width !== Math.ceil(w) || advGrid.height !== Math.ceil(h)) {
+    advGrid = document.createElement('canvas');
+    advGrid.width = Math.ceil(w); advGrid.height = Math.ceil(h);
+    const grid = advGrid.getContext('2d');
+    grid.fillStyle = 'rgba(120,125,135,.25)';
+    for (let i = 6; i < w; i += 12) for (let j = 6; j < h; j += 12) grid.fillRect(i, j, 1, 1);
+  }
+  x.drawImage(advGrid, 0, 0, w, h);
   x.strokeStyle = 'rgba(235,238,244,.7)'; x.lineWidth = 0.8; x.beginPath();
   for (const p of advP) {
     const a = flow(p.x, p.y), nx = p.x + Math.cos(a) * 22 * dt, ny = p.y + Math.sin(a) * 22 * dt;
@@ -1843,12 +2060,23 @@ function drawIdx() {
 /* =========================================================
    LOOP
    ========================================================= */
-let last = performance.now(), panelTick = 0;
+let last = performance.now(), advAcc = 0, panelAcc = 0;
+function drawPanels(dt) {
+  advAcc += dt; panelAcc += dt;
+  if (advAcc >= 1 / 60) {
+    drawAdv(Math.min(0.05, advAcc));
+    advAcc = 0;
+  }
+  if (panelAcc >= 0.05) {
+    drawDiff(); drawVal(); drawIdx(); agentsTick(Math.min(0.15, panelAcc));
+    panelAcc = 0;
+  }
+}
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
-  drawStage(dt);
-  drawAdv(dt);
-  if ((panelTick++ % 3) === 0) { drawDiff(); drawVal(); drawIdx(); agentsTick(dt * 3); }
+  const elapsed = Math.max(0, (now - last) / 1000);
+  const dt = Math.min(0.05, elapsed); last = now; T += dt;
+  drawStage(dt, elapsed);
+  drawPanels(dt);
   requestAnimationFrame(frame);
 }
 let rzT, ready = false, started = false;
@@ -1880,7 +2108,16 @@ function lsGet() { try { return JSON.parse(localStorage.getItem(LS_KEY) || 'null
 function lsSet(v) { try { localStorage.setItem(LS_KEY, JSON.stringify(v)); } catch (e) {} }
 function saveCfg() { lsSet({ preset: curPreset, values: { ...C } }); }
 const MINE_KEY = LS_KEY.replace('cfg', 'mine');
-try { const m = JSON.parse(localStorage.getItem(MINE_KEY) || 'null'); if (m) PRESETS.MINE = { ...BASE, ...(BAKED_MINE || {}), ...m }; } catch (e) {}
+try {
+  const m = JSON.parse(localStorage.getItem(MINE_KEY) || 'null');
+  if (m) {
+    PRESETS.MINE = { ...BASE, ...(BAKED_MINE || {}), ...m };
+    if (m.camMode === 'auto') {
+      PRESETS.MINE.camMode = m.camMode = 'hybrid';
+      localStorage.setItem(MINE_KEY, JSON.stringify(m));
+    }
+  }
+} catch (e) {}
 
 const rebuildQ = new Set();
 let rebuildT;
@@ -1893,7 +2130,11 @@ function applyRebuilds() {
   rebuildQ.clear();
 }
 function setParam(k, v, silent) {
-  C[k] = v;
+  C[k] = k === 'camMode' ? manualCam.normalizeMode(v) : v;
+  if (k === 'camera' || k === 'camMode' || k === 'camManualZoom' || k === 'camPan' || k === 'camSmooth') configureCamera();
+  if (k.startsWith('audio')) window.__haloAudio.configure({
+    enabled: C.audioReact, sensitivity: C.audioSens, spectrum: C.audioSpectrum, style: C.audioStyle
+  });
   if (k === 'scan') document.body.classList.toggle('noscan', !v);
   const p = PARAMS.find(p => p[0] === k);
   if (p && p[6]) { rebuildQ.add(p[6]); clearTimeout(rebuildT); rebuildT = setTimeout(applyRebuilds, 250); }
@@ -1923,6 +2164,7 @@ css.textContent = `
 #cpanel button{background:#15171b;color:var(--text);border:1px solid var(--line2);font:inherit;padding:4px 8px;cursor:pointer}
 #cpanel button:hover{border-color:#cfd2d8;color:#fff}
 #cpanel button.on{background:#cfd2d8;color:#000;border-color:#cfd2d8}
+#cpanel select{background:#15171b;color:var(--text);font:inherit;max-width:100%;border:1px solid var(--line2);padding:4px}
 #cpanel .body{overflow:auto;flex:1;padding:4px 12px 12px}
 #cpanel details{border-bottom:1px solid var(--line);padding:6px 0}
 #cpanel summary{cursor:pointer;font-weight:800;letter-spacing:1.5px;color:var(--white);padding:4px 0;list-style:none}
@@ -1975,12 +2217,16 @@ panel.innerHTML = `
         <div class="crow"><label for="cMcGrok">Grok 光环颜色</label><div class="cctrl"><span class="chex" id="cMcHexGrok"></span><input type="color" id="cMcGrok" data-fam="grok"></div></div>
       </div>
     </details>
-    ${groups.map((g, gi) => `<details ${gi < 2 ? 'open' : ''}><summary>${g}</summary>${
+    ${groups.map((g, gi) => `<details ${gi < 2 ? 'open' : ''}><summary>${g}</summary>
+    ${g === '全局' ? `<div class="crow"><label for="camMode">运镜模式</label><select id="camMode">
+      <option value="hybrid">自动+手动</option><option value="auto_only">自动运镜</option><option value="manual">手动运镜（不会自动恢复）</option>
+    </select></div><div class="crow"><button id="camReset" type="button">复位镜头</button><span>V 切换模式 · R 复位</span></div>` : ''}${
     PARAMS.filter(p => p[5] === g).map(p => `<div class="row" data-k="${p[0]}"><label title="${p[1]}">${p[1]}</label>
       <input type="range" min="${p[2]}" max="${p[3]}" step="${p[4]}"><input type="number" min="${p[2]}" max="${p[3]}" step="${p[4]}"></div>`).join('')
   }</details>`).join('')}</div>
   <div class="hint">点 CONSOLE 开/关控制台 · 点 BGM 开/关音乐 · 双击画面全屏（iPhone 请用「添加到主屏幕」） · 改动自动保存在本机</div>`;
 document.body.appendChild(panel);
+const { syncAudioPanel, updateMusicEQ } = initAudioUI(panel, C, setParam, true);
 function syncModelColorPanel() {
   if (!window.__magpieHud || typeof window.__magpieHud.getColorConfig !== 'function') return;
   const cfg = window.__magpieHud.getColorConfig();
@@ -1999,9 +2245,28 @@ function syncModelColorPanel() {
     if (hex) hex.textContent = val;
   });
 }
+const modeSelect = panel.querySelector('#camMode');
+modeSelect.onchange = () => {
+  setParam('camMode', modeSelect.value);
+  syncPanel();
+  modeSelect.blur();
+};
+panel.querySelector('#camReset').onclick = () => manualCam.reset(cam);
+manualCam.bind(stage, cam, {
+  touch: true,
+  toggleMode() {
+    setParam('camMode', { hybrid: 'auto_only', auto_only: 'manual', manual: 'hybrid' }[C.camMode]);
+    syncPanel();
+  }
+});
 function syncPanel() {
+  modeSelect.value = C.camMode;
+  syncAudioPanel();
   panel.querySelectorAll('.row').forEach(r => {
     const k = r.dataset.k, v = C[k];
+    if (k === 'camZoom') r.style.display = C.camMode === 'manual' ? 'none' : '';
+    if (k === 'camManualZoom') r.style.display = C.camMode === 'manual' ? '' : 'none';
+    if (k === 'camPan' || k === 'camSmooth') r.style.display = C.camMode === 'auto_only' ? 'none' : '';
     r.children[1].value = v; r.children[2].value = v;
     r.classList.toggle('chg', Math.abs(v - PRESETS[curPreset][k]) > 1e-9);
   });
@@ -2076,10 +2341,13 @@ document.addEventListener('keydown', e => {
 (function initCfg() {
   const q = (new URLSearchParams(location.search).get('preset') || '').toUpperCase();
   const saved = lsGet();
+  if (saved?.values?.camMode === 'auto') { saved.values.camMode = 'hybrid'; lsSet(saved); }
   const name = PRESETS[q] ? q : saved && PRESETS[saved.preset] ? saved.preset : PRESETS.MINE ? 'MINE' : 'B';
   curPreset = name;
   const src = saved && saved.preset === name ? { ...PRESETS[name], ...saved.values } : PRESETS[name];
   for (const k in PRESETS[name]) setParam(k, src[k], true);
+  const mode = new URLSearchParams(location.search).get('camMode');
+  if (mode) setParam('camMode', mode, true);
   if (location.hash === '#console') panel.classList.add('open');
   syncPanel();
 })();
@@ -2119,13 +2387,18 @@ document.addEventListener('keydown', e => {
   const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const roVolume = IOS || (() => { try { au.volume = 0.5; const ro = Math.abs(au.volume - 0.5) > 0.01; au.volume = 1; return ro; } catch (e) { return true; } })();
   const AC = window.AudioContext || window.webkitAudioContext;
-  const useWA = roVolume && !!AC && /^https?:$/.test(location.protocol);
+  const useWA = !!AC && (/^https?:$/.test(location.protocol) || au.src.startsWith('blob:'));
   let ctx = null, gain = null;
   function graph() {
     if (!useWA || ctx) return;
     try {
-      ctx = new AC(); gain = ctx.createGain(); gain.gain.value = 0;
-      ctx.createMediaElementSource(au).connect(gain); gain.connect(ctx.destination);
+      ctx = new AC();
+      const source = ctx.createMediaElementSource(au);
+      if (roVolume) {
+        gain = ctx.createGain(); gain.gain.value = 0;
+        source.connect(gain); gain.connect(ctx.destination);
+      } else source.connect(ctx.destination);
+      window.__haloAudio.attachAudioElement(au, ctx, gain || source);
     } catch (e) { ctx = null; gain = null; }
   }
   const getV = () => gain ? gain.gain.value : au.volume;
@@ -2154,7 +2427,7 @@ document.addEventListener('keydown', e => {
   const EVT = ['touchend', 'click', 'keydown'];
   let armed = false;
   const kick = e => {
-    if (box.contains(e.target) || e.key === 'm' || e.key === 'M') return;
+    if (e.target.closest?.('#audioStart,#audioCapture') || box.contains(e.target) || e.key === 'm' || e.key === 'M') return;
     if (st.on && !playing()) play(true);
   };
   function arm(on) {
@@ -2174,8 +2447,14 @@ document.addEventListener('keydown', e => {
       pending = false;
       if (ctx && ctx.state !== 'running') { ui(true); arm(true); return; }
       arm(false); fadeTo(target(), 900); ui();
-    }).catch(() => { pending = false; ui(true); arm(true); });
+    }).catch(() => { pending = false; ui(st.on); arm(st.on); });
   }
+  au.addEventListener('playing', graph);
+  window.__haloAudio.onStatusChange(mode => {
+    if (mode !== 'system' && mode !== 'mic') return;
+    st.on = false;
+    arm(false); cancelAnimationFrame(fadeRaf); au.pause(); ui();
+  });
   function stop() { arm(false); fadeTo(0, 400, () => { au.pause(); ui(); }); }
   function toggle() {
     if (st.on && !playing()) { play(true); return; }

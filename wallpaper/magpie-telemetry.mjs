@@ -497,6 +497,52 @@ setInterval(() => {
   }
 }, 1000);
 
+const wheelClients = new Set();
+function broadcastWheel({ dy, x, y }) {
+  const frame = `data: ${JSON.stringify({ dy, x, y })}\n\n`;
+  for (const client of wheelClients) {
+    if (!client.writableNeedDrain) client.write(frame);
+  }
+}
+
+process.once('SIGINT', () => process.exit(0));
+process.once('SIGTERM', () => process.exit(0));
+
+function streamWheel(req, res) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    'Connection': 'keep-alive',
+    'Access-Control-Allow-Origin': '*'
+  });
+  res.write(': connected\n\n');
+  wheelClients.add(res);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  req.on('close', () => {
+    clearInterval(ping);
+    wheelClients.delete(res);
+  });
+}
+
+function testWheel(req, res) {
+  if (!['127.0.0.1', '::1'].includes(req.socket.remoteAddress)) return res.writeHead(403).end();
+  let body = '', size = 0;
+  req.on('data', chunk => {
+    size += chunk.length;
+    if (size <= 128) body += chunk;
+    else if (!res.writableEnded) res.writeHead(413).end();
+  });
+  req.on('end', () => {
+    if (res.writableEnded) return;
+    let dy;
+    try { dy = JSON.parse(body)?.dy; } catch { /* invalid body */ }
+    if (!Number.isFinite(dy) || !dy || Math.abs(dy) > 480) return res.writeHead(400).end();
+    broadcastWheel({ dy, x: 0, y: 0 });
+    res.writeHead(204).end();
+  });
+}
+
+let clientPerf = null;
 const server = http.createServer((req, res) => {
   const origin = req.headers.origin;
   res.setHeader('Vary', 'Origin');
@@ -523,13 +569,25 @@ const server = http.createServer((req, res) => {
 
   const parsedUrl = new URL(req.url || '/', `http://${HOST}:${PORT}`);
   const reqPath = parsedUrl.pathname;
+  if (reqPath === '/api/halo/wheel') {
+    if (req.method === 'GET') return streamWheel(req, res);
+    if (req.method === 'POST') return testWheel(req, res);
+  }
   if (reqPath === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: true, fileExists: state.fileExists, seq: state.seq }));
+    res.end(JSON.stringify({ ok: true, fileExists: state.fileExists, seq: state.seq, clientPerf }));
     return;
   }
 
   if (reqPath === '/api/magpie/stats') {
+    if (parsedUrl.searchParams.has('raf')) {
+      const sample = {};
+      for (const key of ['raf', 'p95', 'max', 'tfps', 'mhz']) {
+        const value = Number(parsedUrl.searchParams.get(key));
+        sample[key] = Number.isFinite(value) ? value : 0;
+      }
+      clientPerf = { ...sample, at: new Date().toISOString() };
+    }
     const trafficMinutes = Number(parsedUrl.searchParams.get('trafficMin')) || 30;
     const matrixHours = Number(parsedUrl.searchParams.get('matrixHours')) || 24;
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
