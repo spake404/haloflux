@@ -2142,6 +2142,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 <div id="toastWrap"></div>
 
 <script src="manual-camera.js"></script>
+<script src="hd-sampling.js"></script>
 <script>
 (() => {
   'use strict';
@@ -2183,8 +2184,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   }
 
   const stage = document.getElementById('stage');
-  let S = stage.getContext('2d');
-  const S_MAIN = S;
+  const sampler = createStageSampler(stage.getContext('2d'));
+  const S = sampler.scene;
+  let stageDpr = 1;
   let W = 0, H = 0, cx = 0, cy = 0, R = 0, RO = 0, RMAX = 0, thV = 0, thS = 0;
   let webBase, webLayers = [], layerEnv = [0, 0, 0], trailC, glowC, glowBlurC, laneC;
   let curves = [], runners = [], comets = [], slots = [], pulses = [], strandLayers = [], wedges = [], hazes = [], flares = [], flyers = [], flyBands = [];
@@ -2471,7 +2473,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     curPal = buildPaletteFromRgb(halo.curRgb);
     curPal.enabled = halo.modelColor;
     const mkG = (stops, r1) => {
-      const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, r1);
+      const g = S.createRadialGradient(cx, cy, RO, cx, cy, r1);
       stops.forEach(s => g.addColorStop(s[0], s[1]));
       return g;
     };
@@ -2610,8 +2612,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   /* ---------- Inner Web, Runners & Comets ---------- */
   function buildWeb() {
     const size = 2 * R + 4;
-    webBase = mkd(size, size, 1);
-    webLayers = [0, 1, 2].map(() => mkd(size, size, 1));
+    const webDensity = Math.min(stageDpr, 4096 / size);
+    webBase = mkd(size, size, webDensity);
+    webLayers = [0, 1, 2].map(() => mkd(size, size, webDensity));
     const all = [webBase, ...webLayers];
     all.forEach(c => c.x.translate(R + 2, R + 2));
     const b = webBase.x;
@@ -2766,7 +2769,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   const targetLaneKey = () => [uiState.theme, halo.modelColor, ...halo.tgtRgb].join('/');
   function buildLanes() {
     laneKey = targetLaneKey();
-    laneC = mkd(W, H, DPR);
+    laneC = mkd(W, H, stageDpr);
     const x = laneC.x;
     const ink = halo.modelColor ? halo.tgtRgb.join(',') : isLightStage() ? getTS().laneRgb : '210,205,235';
     for (let i = 0; i < 620; i++) {
@@ -3192,7 +3195,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       S.beginPath(); S.arc(0, 0, RO, 0, TAU); S.arc(0, 0, R, 0, TAU, true);
       S.fillStyle = '#040506'; S.fill('evenodd');
     }
-    const effScale = cam.z * DPR;
+    const effScale = cam.z * stageDpr;
     let slotBudget = 2;
     for (const s of slots) {
       const A = s.a + ringRot;
@@ -3299,7 +3302,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const bx = clamp(box.x, minLeft, Math.max(minLeft, W - calloutWidth - 16));
     const by = clamp(box.y, 16, H - calloutHeight - 16);
     chkEl.style.transform = `translate(${Math.round(bx)}px,${Math.round(by)}px)`;
-    S.setTransform(DPR, 0, 0, DPR, 0, 0);
+    S.setTransform(stageDpr, 0, 0, stageDpr, 0, 0);
     S.strokeStyle = isLightStage() ? 'rgba(32,40,50,.38)' : 'rgba(230,233,238,.58)'; S.lineWidth = isLightStage() ? 0.9 : 0.85;
     S.beginPath(); S.moveTo(anchor.x, anchor.y); S.lineTo(bx, by + 13); S.stroke();
     S.fillStyle = isLightStage() ? getTS().tealHex : '#fff'; const size = isLightStage() ? 4 : 3; S.fillRect(anchor.x - size / 2, anchor.y - size / 2, size, size);
@@ -3322,21 +3325,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const sharp = easeIO(clearT);
     const liveBlur = baseBlur * (1 - sharp);
 
+    sampler.focus(liveBlur, isLightStage());
     if (forceUi || Math.abs(liveBlur - lastAppliedBlur) > 0.01) {
       lastAppliedBlur = liveBlur;
-      if (liveBlur < 0.03) {
-        stage.style.filter = 'none';
-        stage.style.transform = 'none';
-      } else {
-        const sc = (1 + Math.min(0.018, liveBlur * 0.0035)).toFixed(3);
-        if (isLightStage()) {
-          stage.style.filter = `blur(${(liveBlur * 0.80).toFixed(2)}px)`;
-        } else {
-          const bright = clamp(0.985 - liveBlur * 0.015, 0.88, 0.99);
-          stage.style.filter = `blur(${liveBlur.toFixed(2)}px) brightness(${bright.toFixed(2)})`;
-        }
-        stage.style.transform = `scale(${sc})`;
-      }
       if (v1VeilEl) {
         v1VeilEl.style.opacity = (1 - sharp * 0.86).toFixed(3);
       }
@@ -3419,7 +3410,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
     const tsS = getTS(), ltStage = tsS.isLight;
     const beamOp = ltStage ? 'source-over' : 'lighter';
-    S.setTransform(DPR, 0, 0, DPR, 0, 0);
+    S.setTransform(stageDpr, 0, 0, stageDpr, 0, 0);
     S.globalCompositeOperation = 'source-over'; S.globalAlpha = 1;
     if (ltStage) {
       const bgG = S.createRadialGradient(cx, cy, R * 0.22, cx, cy, RMAX);
@@ -3437,7 +3428,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     camT(G, 1 / GS); G.globalCompositeOperation = beamOp;
 
     // Inner web + cache-hit illumination + 2-Path2D batched runners
-    camTk(S, DPR, 1 - 0.1 * C.parallax);
+    camTk(S, stageDpr, 1 - 0.1 * C.parallax);
     const webCache = halo.cacheFactor;
     S.save(); S.translate(cx, cy); S.rotate(webRot);
     const ws = 2 * R + 4;
@@ -3473,7 +3464,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     S.drawImage(trailC, -R - 2, -R - 2, ws, ws);
     S.restore();
 
-    camT(S, DPR);
+    camT(S, stageDpr);
     if (C.ringShadow > 0) {
       const sg = S.createRadialGradient(cx, cy, R - (ltStage ? 85 : 110), cx, cy, R);
       sg.addColorStop(0, ltStage ? 'rgba(18,24,32,0)' : 'rgba(4,5,6,0)');
@@ -3533,12 +3524,13 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const GB = glowBlurC.x;
       GB.globalCompositeOperation = 'source-over'; GB.clearRect(0, 0, glowBlurC.width, glowBlurC.height);
       GB.imageSmoothingEnabled = true; GB.drawImage(glowC, 0, 0, glowBlurC.width, glowBlurC.height);
-      S.setTransform(DPR, 0, 0, DPR, 0, 0); S.globalCompositeOperation = 'lighter'; S.imageSmoothingEnabled = true;
+      S.setTransform(stageDpr, 0, 0, stageDpr, 0, 0); S.globalCompositeOperation = 'lighter'; S.imageSmoothingEnabled = true;
       S.globalAlpha = Math.min(1, 0.52 * C.glow); S.drawImage(glowC, 0, 0, W, H);
       S.globalAlpha = Math.min(1, 0.65 * C.glow); S.drawImage(glowBlurC, 0, 0, W, H);
     }
     S.globalAlpha = 1; S.globalCompositeOperation = 'source-over';
     drawCallout();
+    sampler.present();
   }
 
   /* =========================================================================
@@ -4087,6 +4079,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const r = stage.parentElement.getBoundingClientRect();
     W = r.width; H = r.height;
     stage.width = Math.round(W * DPR); stage.height = Math.round(H * DPR);
+    stageDpr = sampler.resize(W, H, DPR);
     // V1 gives a generous left inner-web sphere (0.082W), V3 shifts further right (0.165W)
     stageScale = Number(getComputedStyle(v1DockEl).zoom) || 1;
     const designWidth = W > 1020 ? Math.min(W, 2560 * stageScale) : W;
