@@ -194,7 +194,7 @@ const TAU = Math.PI * 2, rnd = Math.random;
 const rr = (a, b) => a + rnd() * (b - a);
 const pick = a => a[(rnd() * a.length) | 0];
 const gauss = () => (rnd() + rnd() + rnd() - 1.5) / 1.5;
-let DPR = Math.min(window.devicePixelRatio || 1, 2);
+let DPR = Math.min(window.devicePixelRatio || 1, 1.5);
 const FONT = '"JetBrains Mono",Consolas,monospace';
 
 function mk(w, h) {
@@ -323,6 +323,7 @@ const DEFAULT_MODEL_RGB = {
   gpt: [255, 255, 255],
   gemini: [66, 133, 244],
   claude: [217, 119, 87],
+  deepseek: [77, 107, 254],
   grok: [184, 192, 204]
 };
 function parseHaloColor(val, fallback) {
@@ -635,7 +636,7 @@ function resizeStage() {
   thV = Math.asin(Math.min(1, (H / 2 + padY) / R));
   thS = Math.asin(Math.min(1, (H / 2 + padY * 0.85) / RO));
   buildWeb(); buildLanes(); buildCards(); buildOuter();
-  trailC = mkd(2 * R + 4, 2 * R + 4, Math.min(DPR, 1));
+  trailC = mkd(2 * R + 4, 2 * R + 4, 1);
   farC = document.createElement('canvas'); farC.width = Math.max(1, Math.ceil(W * FS)); farC.height = Math.max(1, Math.ceil(H * FS)); farC.x = farC.getContext('2d');
   glowC = document.createElement('canvas');
   glowC.width = Math.max(1, Math.ceil(W / GS)); glowC.height = Math.max(1, Math.ceil(H / GS)); glowC.x = glowC.getContext('2d');
@@ -648,7 +649,7 @@ function resizeStage() {
 
 /* ---------- inner web ---------- */
 function buildWeb() {
-  const size = 2 * R + 4, d = Math.min(DPR, 4096 / size);
+  const size = 2 * R + 4, d = 1;
   webBase = mkd(size, size, d);
   webLayers = [0, 1, 2].map(() => mkd(size, size, d));
   const all = [webBase, ...webLayers];
@@ -898,19 +899,7 @@ function hazeEnv(h) {
   return a * o * (0.85 + 0.15 * Math.sin(h.age * 30));      // slight flicker
 }
 const EDGE_A = [0.28, 0.62, 1];
-// Single segments take Chromium's line fast path. A compound stroke of
-// disconnected rays otherwise rasterizes a mask spanning the whole halo.
-function strokeLine(x, y, x1, y1) {
-  S.beginPath(); S.moveTo(x, y); S.lineTo(x1, y1); S.stroke();
-}
-function strokeSegments(xy) {
-  for (let i = 0; i < xy.length; i += 4) {
-    strokeLine(xy[i], xy[i + 1], xy[i + 2], xy[i + 3]);
-  }
-}
-// Reuse coordinates only. Each wedge retains its own width and opacity.
-const bands = [[], [], []];
-function drawStrands(Lr, collect, farAlphaScale = 1) {
+function drawStrands(Lr, collect) {
   const span = RMAX - RO - 20, r0 = RO + 3, rot = ringRot * Lr.rotK + Lr.off;
   const lenM = halo.active ? (0.78 + halo.load * 0.28 + halo.burst * 0.34) : 1;
   const brtM = halo.active ? (0.82 + halo.load * 0.22 + halo.outBright * 0.62) : 1;
@@ -925,14 +914,14 @@ function drawStrands(Lr, collect, farAlphaScale = 1) {
     const alpha = Math.min(1, w.lum * Lr.lumK * (0.3 + 0.7 * Math.min(1, w.len * 1.8)) * C.beamBright * brtM * (Lr.dyn === 'bounce' ? C.beamBounce : 1));
     if (alpha < 0.005) continue;
     const lwW = Lr.lw * w.lwK * C.beamWidth;
-    bands[0].length = bands[1].length = bands[2].length = 0;
+    const paths = [new Path2D(), new Path2D(), new Path2D()];
     for (let k = 0; k < w.n; k++) {
       const a = a0 + (k + 0.5) * Lr.step, ca = Math.cos(a), sa = Math.sin(a);
       const edge = Math.sin(Math.PI * (k + 0.5) / w.n), b = edge < 0.38 ? 0 : edge < 0.72 ? 1 : 2;
       const pr = w.prof[k];
       const l = L * pr * (0.5 + 0.5 * Math.sqrt(edge)) * (0.92 + 0.08 * Math.sin(T * w.pf[k] + w.pp[k]));
       const solid = l * (Lr.solidK + 0.3 * pr * (1 - Lr.solidK));
-      bands[b].push(cx + ca * r0, cy + sa * r0, cx + ca * (r0 + solid), cy + sa * (r0 + solid));
+      paths[b].moveTo(cx + ca * r0, cy + sa * r0); paths[b].lineTo(cx + ca * (r0 + solid), cy + sa * (r0 + solid));
       if (!collect) continue;
       const tail = l - solid, da = alpha * EDGE_A[b];
       if (tail > 6) for (let d = 0; d < 2; d++) {
@@ -943,27 +932,17 @@ function drawStrands(Lr, collect, farAlphaScale = 1) {
       if ((k + (T * 12 | 0)) % 4 === 0) collect.tip.push(ca, sa, l, da);
     }
     S.strokeStyle = GR['s' + w.tint]; S.lineWidth = lwW;
-    for (let b = 0; b < 3; b++) {
-      S.globalAlpha = alpha * EDGE_A[b] * farAlphaScale;
-      strokeSegments(bands[b]);
-    }
-    if (w.lum > 0.85 && C.beamGlow > 0) {
-      S.globalAlpha = Math.min(1, alpha * 0.06 * C.beamGlow * glwM) * farAlphaScale;
-      S.lineWidth = lwW * 2.5;
-      strokeSegments(bands[2]);
-    }
+    for (let b = 0; b < 3; b++) { S.globalAlpha = alpha * EDGE_A[b]; S.stroke(paths[b]); }
+    if (w.lum > 0.85 && C.beamGlow > 0) { S.globalAlpha = Math.min(1, alpha * 0.06 * C.beamGlow * glwM); S.lineWidth = lwW * 2.5; S.stroke(paths[2]); }
   }
 }
 const hash = x => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };
-const bundleLines = [];
-function collectBundle(h, length, step, lo) {
-  const r0 = RO + 3, angle = h.a + ringRot;
-  bundleLines.length = 0;
+function radialLines(a0, a1, st, r0, L, seed, lo) {
+  S.beginPath();
   let k = 0;
-  for (let a = angle - h.w / 2; a < angle + h.w / 2; a += step, k++) {
-    const r1 = r0 + length * (lo + (1 - lo) * hash(k + h.seed));
-    const ca = Math.cos(a), sa = Math.sin(a);
-    bundleLines.push(cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1);
+  for (let a = a0; a < a1; a += st, k++) {
+    const l = L * (lo + (1 - lo) * hash(k + seed)), ca = Math.cos(a), sa = Math.sin(a);
+    S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * (r0 + l), cy + sa * (r0 + l));
   }
 }
 /* ---- fly-out streaks: shoot outward and never retract, interleaved with the beams ----
@@ -1007,80 +986,64 @@ function onBeatFlyers() {
   for (let i = 0; i < n; i++) setTimeout(spawnFlyBurst, i * rr(20, 120));
 }
 const FLY_A = [0.16, 0.36, 0.7];
-function drawFlyers(bursts, farAlphaScale = 1) {
+function drawFlyers(bursts) {
   const pal = activeHaloPalette();
-  const alphaScale = (bursts && pal ? pal.burstAlphaScale : 1) * farAlphaScale;
-  const bright = bursts ? C.burstBright : C.flyerBright;
-  // Offscreen bursts can enlarge a compound path across the whole canvas.
-  // Pad the camera bounds for the widest stroke and its antialiasing fringe.
-  const pad = 0.75 * C.flyerWidth + 2 / (DPR * cam.z);
-  const halfW = W / (2 * cam.z) + pad, halfH = H / (2 * cam.z) + pad;
+  const alphaScale = bursts && pal ? pal.burstAlphaScale : 1;
   const buckets = {};
   for (const f of flyers) {
     if (f.burst !== bursts) continue;
     const a = normA(f.a + ringRot);
     if (a < -thS - 0.05 || a > thS + 0.05) continue;
-    const key = f.tint * 10 + f.lv + (f.lw > 1.15 ? 100 : 0);
+    const key = f.tint * 10 + f.lv + (f.lw > 1.15 ? 100 : 0) + (f.burst ? 1000 : 0);
     (buckets[key] || (buckets[key] = [])).push(f, a);
   }
   for (const key in buckets) {
     const arr = buckets[key], f0 = arr[0];
-    const thick = f0.lw > 1.15;
-    S.strokeStyle = f0.tint ? GR.f1 : GR.f0;
-    S.globalAlpha = Math.min(1, FLY_A[f0.lv] * bright) * alphaScale;
-    S.lineWidth = (thick ? 1.5 : 0.8) * C.flyerWidth;
-    // A single stroke keeps overlapping rays in a burst from adding twice.
-    if (bursts) S.beginPath();
+    S.strokeStyle = f0.tint ? GR.f1 : GR.f0; S.globalAlpha = Math.min(1, FLY_A[f0.lv] * (f0.burst ? C.burstBright : C.flyerBright)) * alphaScale; S.lineWidth = ((key % 1000) >= 100 ? 1.5 : 0.8) * C.flyerWidth;
+    S.beginPath();
     for (let i = 0; i < arr.length; i += 2) {
       const f = arr[i], a = arr[i + 1], r0 = Math.max(RO + 3, f.r - f.len), r1 = f.r;
       if (r1 <= r0) continue;
       const ca = Math.cos(a), sa = Math.sin(a);
-      const x = cx + ca * r0, y = cy + sa * r0, x1 = cx + ca * r1, y1 = cy + sa * r1;
-      if (bursts) {
-        if (Math.min(x, x1) > cam.x + halfW || Math.max(x, x1) < cam.x - halfW ||
-            Math.min(y, y1) > cam.y + halfH || Math.max(y, y1) < cam.y - halfH) continue;
-        S.moveTo(x, y); S.lineTo(x1, y1);
-      } else strokeLine(x, y, x1, y1);
+      S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * r1, cy + sa * r1);
     }
-    if (bursts) S.stroke();
+    S.stroke();
   }
   S.globalAlpha = 1;
 }
-function drawOuterFar(farAlphaScale = 1) {
-  const span = RMAX - RO - 20;
+function drawOuterFar() {
+  const span = RMAX - RO - 20, r0 = RO + 3;
+  // haze bundles 鈥?very dense, faint lines that merge into soft bands
   for (const h of hazes) {
     const e = hazeEnv(h); if (e <= 0.01) continue;
     if (h.seed === undefined) h.seed = rnd() * 1000;
-    collectBundle(h, h.cur * span, OSTEP * 0.55, 0.45);
+    const L = h.cur * span;
+    radialLines(h.a + ringRot - h.w / 2, h.a + ringRot + h.w / 2, OSTEP * 0.55, r0, L, h.seed, 0.45);
     S.strokeStyle = GR['h' + h.tint];
-    S.globalAlpha = Math.min(1, e * h.alpha * 0.05 * C.hazeBright) * farAlphaScale;
-    S.lineWidth = 2.2; strokeSegments(bundleLines);
-    S.globalAlpha = Math.min(1, e * h.alpha * 0.6 * C.hazeBright) * farAlphaScale;
-    S.lineWidth = 0.55; strokeSegments(bundleLines);
+    S.globalAlpha = Math.min(1, h.alpha * e * 0.05 * C.hazeBright); S.lineWidth = 2.2; S.stroke();
+    S.globalAlpha = Math.min(1, h.alpha * e * 0.6 * C.hazeBright); S.lineWidth = 0.55; S.stroke();
   }
-  drawStrands(strandLayers[0], null, farAlphaScale);
-  drawStrands(strandLayers[1], null, farAlphaScale);
-  drawFlyers(false, farAlphaScale);
+  drawStrands(strandLayers[0], null);   // far strands
+  drawStrands(strandLayers[1], null);   // mid strands
+  drawFlyers(false);                    // single fly-outs live in the background
   S.globalAlpha = 1;
 }
 function drawOuterNear() {
+  const pal = activeHaloPalette();
   const r0 = RO + 3;
   const col = { dash: [], tip: [] };
-  const pal = activeHaloPalette();
   drawStrands(strandLayers[2], col);
   drawStrands(strandLayers[4], col);   // wave / rebound layer
   drawStrands(strandLayers[3], null);   // near thick strokes
   S.strokeStyle = pal ? pal.dashCss : '#fff'; S.lineWidth = 1.05;
   for (const lv of [0.35, 0.65, 1]) {
-    const dashAlpha = Math.min(1, lv * C.dashBright);
-    S.globalAlpha = dashAlpha;
+    S.globalAlpha = Math.min(1, lv * C.dashBright); S.beginPath();
     const dp = col.dash;
     for (let i = 0; i < dp.length; i += 5) {
       const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
-      const x = cx + dp[i] * (r0 + dp[i + 2]), y = cy + dp[i + 1] * (r0 + dp[i + 2]);
-      const x1 = cx + dp[i] * (r0 + dp[i + 3]), y1 = cy + dp[i + 1] * (r0 + dp[i + 3]);
-      strokeLine(x, y, x1, y1);
+      S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2])); S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
     }
+    S.stroke();
   }
   S.fillStyle = pal ? pal.tipCss : '#fff';
   for (let i = 0; i < col.tip.length; i += 4) {
@@ -1089,16 +1052,14 @@ function drawOuterNear() {
     S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6);
   }
   drawFlyers(true);                     // burst packets are in the foreground
+  S.strokeStyle = GR.f0;
   for (const f of flares) {
     if (f.seed === undefined) f.seed = rnd() * 1000;
     const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
     const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)));
-    collectBundle(f, L, OSTEP * 0.45, 0.4);
-    S.strokeStyle = GR.f0;
-    S.globalAlpha = Math.min(1, e * 0.06 * C.flareBright);
-    S.lineWidth = 2.6; strokeSegments(bundleLines);
-    S.globalAlpha = Math.min(1, e * C.flareBright);
-    S.lineWidth = 0.8; strokeSegments(bundleLines);
+    radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.45, r0, L, f.seed, 0.4);
+    S.globalAlpha = Math.min(1, e * 0.06 * C.flareBright); S.lineWidth = 2.6; S.stroke();
+    S.globalAlpha = Math.min(1, e * C.flareBright); S.lineWidth = 0.8; S.stroke();
   }
   S.globalAlpha = 1;
 }
@@ -1448,7 +1409,6 @@ function renderSlot(s) {
   s.cLo = cLo;
 }
 function rimW() { return Math.max(3, (RO - R) * 0.065 * C.rimWidth); }
-const rimLines = [];
 function drawRing(dt) {
   const breath = 1 + .0025 * audioDrive * A.beatPulse;
   const band = RO - R, RB = rimW();
@@ -1472,7 +1432,7 @@ function drawRing(dt) {
   // inner + outer rim bands: Nyquist-safe angular step prevents moire beating while keeping technical ticks
   const minRimStep = 2.2 / Math.max(200, R);
   const rimStep = Math.max(minRimStep, (0.24 / Math.max(0.3, C.rimDensity)) * Math.PI / 180);
-  rimLines.length = 0;
+  S.beginPath();
   tick(rimStep, (ca, sa, n, a) => {
     const major = n % 6 === 0;
     const hi = hash(n), ho = hash(n + 77);
@@ -1488,12 +1448,12 @@ function drawRing(dt) {
       li += (dynI - baseI) * A.activity;
       lo += (dynO - baseO) * A.activity;
     }
-    rimLines.push(ca * (R + 1.5), sa * (R + 1.5), ca * (R + 1.5 + li), sa * (R + 1.5 + li));
-    rimLines.push(ca * (RO - 1.5), sa * (RO - 1.5), ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
+    S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
+    S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
   });
   S.globalCompositeOperation = 'lighter';
-  S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.06 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.6 * C.rimBright; strokeSegments(rimLines);
-  S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; strokeSegments(rimLines);
+  S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.065 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.8 * C.rimBright; S.stroke();
+  S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; S.stroke();
   const effScale = cam.z * DPR;
   let regen = halo.active ? 2 : 1;
   let slotBudget = 2;
@@ -1504,12 +1464,15 @@ function drawRing(dt) {
     const sp = toScreen(cx + Math.cos(A) * mid, cy + Math.sin(A) * mid);
     if (sp.x < -140 || sp.x > W + 140 || sp.y < -140 || sp.y > H + 140) continue;
     if (!s.c) {
-      if (slotBudget > 0) { renderSlot(s); slotBudget--; }
-      else continue;
+      if (slotBudget <= 0) continue;
+      renderSlot(s);
+      slotBudget--;
     } else if (!halo.active && regen > 0 && slotBudget > 0 && rnd() < 0.02) {
-      renderSlot(s); regen--; slotBudget--;
+      renderSlot(s);
+      regen--;
+      slotBudget--;
     }
-    const img = (effScale >= 1.35 || !s.cLo) ? s.c : s.cLo;
+    const img = (effScale >= 2.2 || !s.cLo) ? s.c : s.cLo;
     S.save(); S.rotate(A);
     const hh = s.hpx + 2;
     S.drawImage(img, R, -hh / 2, band, hh);
@@ -1521,13 +1484,14 @@ function drawRing(dt) {
   arc(R, 1.5, 1); arc(R + RB + 3, 0.6, 0.6); arc(RO - RB - 3, 0.6, 0.55);
   S.globalCompositeOperation = 'lighter'; arc(RO, 3.5, 0.1); S.globalCompositeOperation = 'source-over';
   arc(RO, 1.3, 0.95);
-  const rulerCol = pal ? pal.rim : '230,233,240';
-  S.strokeStyle = `rgba(${rulerCol}, 0.5)`; S.lineWidth = 0.6;
-  tick(1 * Math.PI / 180, (ca, sa) => { strokeLine(ca * (R - 2), sa * (R - 2), ca * (R - 5), sa * (R - 5)); });
+  S.beginPath();
+  tick(1 * Math.PI / 180, (ca, sa) => { S.moveTo(ca * (R - 2), sa * (R - 2)); S.lineTo(ca * (R - 5), sa * (R - 5)); });
   tick(0.25 * Math.PI / 180, (ca, sa, n) => {
     const m = ((n % 20) + 20) % 20, L = m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5;
-    strokeLine(ca * (RO + 2), sa * (RO + 2), ca * (RO + 2 + L), sa * (RO + 2 + L));
+    S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
   });
+  const rulerCol = pal ? pal.rim : '230,233,240';
+  S.strokeStyle = `rgba(${rulerCol}, 0.5)`; S.lineWidth = 0.6; S.stroke();
   S.restore();
 }
 
@@ -1637,26 +1601,18 @@ function drawStage(dt, elapsed) {
   S.restore();
 
   // outer wedges
+  const tinted = activeHaloPalette()?.chroma > 0;
   S.globalCompositeOperation = 'lighter';
   S.drawImage(laneC, -lanePad, -lanePad, W + lanePad * 2, H + lanePad * 2);
-  const tinted = activeHaloPalette()?.chroma > 0;
+  // far outer layers → half-res buffer (skip completely when depthDim is 0)
   if (C.depthDim > 0.01) {
-    const alphaScale = Math.min(1, C.depthDim);
-    const blur = HAS_FILTER && C.depthBlur > 0.01;
-    if (blur) {
-      const F = farC.x;
-      F.setTransform(1, 0, 0, 1, 0, 0); F.clearRect(0, 0, farC.width, farC.height);
-      camT(F, FS); F.globalCompositeOperation = tinted ? 'source-over' : 'lighter';
-      S = F; drawOuterFar(); S = S_MAIN;
-      S.save(); S.setTransform(DPR, 0, 0, DPR, 0, 0);
-      S.filter = `blur(${C.depthBlur}px)`;
-      S.globalAlpha = alphaScale; S.drawImage(farC, 0, 0, W, H);
-      S.restore();
-    } else {
-      if (tinted) S.globalCompositeOperation = 'source-over';
-      drawOuterFar(alphaScale);
-      if (tinted) S.globalCompositeOperation = 'lighter';
-    }
+    const F = farC.x;
+    F.setTransform(1, 0, 0, 1, 0, 0); F.globalAlpha = 1; F.globalCompositeOperation = 'source-over'; F.clearRect(0, 0, farC.width, farC.height);
+    camT(F, FS); F.globalCompositeOperation = tinted ? 'source-over' : 'lighter';
+    S = F; drawOuterFar(); S = S_MAIN;
+    S.save(); S.setTransform(DPR, 0, 0, DPR, 0, 0); S.globalCompositeOperation = 'lighter';
+    S.globalAlpha = Math.min(1, C.depthDim); S.drawImage(farC, 0, 0, W, H);
+    S.restore();
   }
   // atmosphere: faint scattered light just beyond the ring
   if (C.atmos > 0) {
@@ -1989,7 +1945,7 @@ let rzT, ready = false, started = false;
 function resizeAll() {
   const r = stage.getBoundingClientRect();
   if (r.width < 20 || r.height < 20) { ready = false; return; }
-  DPR = Math.min(window.devicePixelRatio || 1, 2); resizeStage(); resizePanels(); ready = true;
+  DPR = Math.min(window.devicePixelRatio || 1, 1.5); resizeStage(); resizePanels(); ready = true;
   if (!started) { started = true; last = performance.now(); requestAnimationFrame(frame); }
 }
 const origFrame = frame;
@@ -2402,6 +2358,7 @@ window.__haloTelemetry = (data) => {
         gpt: parseHaloColor(data.modelColors.gpt, DEFAULT_MODEL_RGB.gpt),
         gemini: parseHaloColor(data.modelColors.gemini, DEFAULT_MODEL_RGB.gemini),
         claude: parseHaloColor(data.modelColors.claude, DEFAULT_MODEL_RGB.claude),
+        deepseek: parseHaloColor(data.modelColors.deepseek, DEFAULT_MODEL_RGB.deepseek),
         grok: parseHaloColor(data.modelColors.grok, DEFAULT_MODEL_RGB.grok)
       };
     }
