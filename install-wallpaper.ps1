@@ -54,7 +54,7 @@ Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $targetDir -
 Write-Output "Installed wallpaper files to: $targetDir"
 
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-foreach ($legacy in 'wheel-bridge.exe', 'wheel-bridge.cs', 'start-telemetry.vbs') {
+foreach ($legacy in 'wheel-bridge.exe', 'wheel-bridge.cs', 'start-telemetry.vbs', 'halo-gl-lines.js') {
   $oldPath = Join-Path $targetDir $legacy
   if (Test-Path -LiteralPath $oldPath) { Remove-Item -LiteralPath $oldPath -Force }
 }
