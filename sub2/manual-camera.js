@@ -92,7 +92,7 @@
     if (stageRect) onPointerMove(clientX, clientY, stageRect);
   }
   function bind(stage, cam, { toggleMode, touch } = {}) {
-    const excluded = '#v1RightDock,#v2ConsoleAuth,#v3LeftAperture,#colorPop,#audioPrompt,.panels,header,input,textarea,select,button,[contenteditable]';
+    const excluded = '#v1RightDock,#v2ConsoleAuth,#v3LeftAperture,#colorPop,.panels,header,input,textarea,select,button,[contenteditable]';
     const blocked = e => e.target.closest?.(excluded) || document.activeElement?.closest(excluded);
     stageRect = stage.getBoundingClientRect();
     refreshStageRect = () => { stageRect = stage.getBoundingClientRect(); };

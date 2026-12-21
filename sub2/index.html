@@ -2130,8 +2130,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 <div id="toastWrap"></div>
 
 <script src="manual-camera.js"></script>
-<script src="audio-reactive.js"></script>
-<script src="audio-ui.js"></script>
 <script>
 (() => {
   'use strict';
@@ -3212,35 +3210,21 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     }
     const tick = (step, fn) => {
       const n0 = Math.floor((-thV - 0.05 - ringRot) / step), n1 = Math.ceil((thV + 0.05 - ringRot) / step);
-      for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n, a); }
+      for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n); }
     };
     const RB = rimW(), rimCol = curPal.rim;
     const minRimStep = 2.2 / Math.max(200, R);
     const rimStep = Math.max(minRimStep, (0.24 / C.rimDensity) * Math.PI / 180);
-    const A = window.__haloAudio.getState(), audioDrive = window.__haloAudio.getImpact();
-    const spectrum = A.enabled && A.spectrum && A.activity > .01;
-    const maxTick = RB + 2;
-    const spectrumArc = Math.asin(Math.min(1, H / (2 * R)));
     const rimRgb = ltRg ? '5,8,15' : rimCol;
     function segment(ca, sa, start, end) {
       S.moveTo(ca * start, sa * start); S.lineTo(ca * end, sa * end);
     }
     S.beginPath();
-    tick(rimStep, (ca, sa, n, a) => {
+    tick(rimStep, (ca, sa, n) => {
       const major = n % 6 === 0;
       const hi = hash(n), ho = hash(n + 77);
-      const baseI = major ? RB : RB * (0.5 + 0.35 * hi);
-      const baseO = major ? RB : RB * (0.5 + 0.35 * ho);
-      let li = baseI, lo = baseO;
-      if (spectrum) {
-        const u = Math.min(1, Math.abs(a) / spectrumArc);
-        const vL = window.__haloAudio.sampleRim(u, 0), vR = window.__haloAudio.sampleRim(u, 1);
-        const floor = major ? 0.24 : 0.14;
-        const dynI = Math.min(maxTick, RB * (floor + 1.11 * audioDrive * (1 + 0.16 * A.beatPulse) * Math.pow(vL, .88) * (.88 + .12 * hi)));
-        const dynO = Math.min(maxTick, RB * (floor + 1.11 * audioDrive * (1 + 0.16 * A.beatPulse) * Math.pow(vR, .88) * (.88 + .12 * ho)));
-        li += (dynI - baseI) * A.activity;
-        lo += (dynO - baseO) * A.activity;
-      }
+      const li = major ? RB : RB * (0.5 + 0.35 * hi);
+      const lo = major ? RB : RB * (0.5 + 0.35 * ho);
       segment(ca, sa, R + 1.5, R + 1.5 + li);
       segment(ca, sa, RO - 1.5, RO - 1.5 - lo);
     });
@@ -3359,7 +3343,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   }
 
   function drawStage(dt, elapsed) {
-    window.__haloAudio.update(elapsed);
     // Smooth 600ms RGB tint lerp
     syncDesiredRgb();
     let dirtyGrad = false;
@@ -4658,7 +4641,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     mode.selectedIndex = (mode.selectedIndex + 1) % mode.length;
     configureCamera();
   } });
-  initAudioUI(colorPop, matchMedia('(pointer: coarse), (max-width: 740px)').matches);
 
   // Boot sequence
   syncDesiredRgb();
