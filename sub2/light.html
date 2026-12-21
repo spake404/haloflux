@@ -1844,7 +1844,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     <canvas id="stage"></canvas>
     <div id="v1FocusVeil" aria-hidden="true"></div>
 
-    <!-- 5-Model Halo Color Customizer Popover -->
+    <!-- 4-Model Halo Color Customizer Popover -->
     <div class="color-pop" id="colorPop">
       <div class="cp-head">
         <label style="cursor:pointer;display:flex;align-items:center;gap:6px">
@@ -2132,9 +2132,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
 <div id="toastWrap"></div>
 
-<script src="manual-camera.js"></script>
-<script src="audio-reactive.js"></script>
-<script src="audio-ui.js"></script>
 <script>
 (() => {
   'use strict';
@@ -2394,52 +2391,33 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     ];
   }
   function buildPaletteFromRgb(rgb) {
-    rgb = rgb.map(Math.round);
     const WHT = [255, 255, 255], BLK = [4, 7, 14];
     const c = (arr, a) => `rgba(${arr[0]},${arr[1]},${arr[2]},${a})`;
     const csv = arr => `${arr[0]},${arr[1]},${arr[2]}`;
-    const chroma = halo.modelColor ? (Math.max(...rgb) - Math.min(...rgb)) / 255 : 0;
     if (isLightStage()) {
       const inkCore = mixRgb(rgb, BLK, 0.65), inkCore2 = mixRgb(rgb, BLK, 0.48);
       const mid = mixRgb(rgb, [7, 87, 81], 0.22);
       return {
-        chroma, burstAlphaScale: 1 - 0.45 * chroma,
-        dashRgb: halo.modelColor ? inkCore2 : parseHexRgb(getTS().inkMain),
-        f0: [[0, c(inkCore2, .97)], [.32, c(rgb, .85)], [1, c(rgb, .42)]],
-        f1: [[0, c(rgb, .92)], [.35, c(inkCore2, .8)], [1, c(rgb, .36)]],
         s0: [[0, c(inkCore, 0.76)], [0.40, c(rgb, 0.50)], [1, c(rgb, 0.09)]],
         s1: [[0, c(inkCore2, 0.68)], [0.34, c(mid, 0.44)], [1, c(rgb, 0.07)]],
         s2: [[0, c(inkCore, 0.62)], [0.34, c(rgb, 0.38)], [1, c(rgb, 0.06)]],
         atmos0: csv(rgb),
         atmos1: csv(mid),
         comet: csv(mixRgb(rgb, BLK, 0.45)),
-        rim: csv(halo.modelColor ? inkCore2 : parseHexRgb(getTS().inkMain))
+        rim: isLightRing() ? csv(mixRgb(rgb, BLK, 0.84)) : csv(mixRgb(rgb, [230, 228, 220], 0.65))
       };
     }
-    const core = mixRgb(rgb, WHT, 0.30);
-    const core2 = mixRgb(rgb, WHT, 0.16);
-    const mid = mixRgb(rgb, WHT, 0.06);
-    const mid2 = rgb;
-    const out = mixRgb(rgb, BLK, 0.08), rim = mixRgb(rgb, WHT, 0.58);
-    const deep = mixRgb(rgb, BLK, 0.28);
-    const fade = mixRgb(rgb, BLK, 0.45);
-    const dashRgb = mixRgb(rgb, WHT, 0.24);
+    const core = mixRgb(rgb, WHT, 0.72), core2 = mixRgb(rgb, WHT, 0.56);
+    const mid = mixRgb(rgb, WHT, 0.28), mid2 = mixRgb(rgb, WHT, 0.16);
+    const deep = mixRgb(rgb, [0, 0, 0], 0.22);
     return {
-      s0: [[0, c(core, 1)], [0.35, c(mid, 0.88)], [1, c(out, 0.36)]],
-      s1: [[0, c(core2, 1)], [0.3, c(mid2, 0.85)], [1, c(deep, 0.34)]],
-      s2: [[0, c(core, 1)], [0.3, c(mid, 0.82)], [1, c(out, 0.32)]],
-      h0: [[0, c(mid, 0.94)], [0.25, c(out, 0.7)], [0.7, c(deep, 0.26)], [1, c(fade, 0)]],
-      h1: [[0, c(core, 1)], [0.2, c(mid, 0.68)], [0.65, c(out, 0.24)], [1, c(deep, 0)]],
-      h2: [[0, c(core2, 0.9)], [0.25, c(mid2, 0.62)], [0.7, c(deep, 0.22)], [1, c(fade, 0)]],
-      f0: [[0, c(mixRgb(rgb, WHT, 0.14), 0.95)], [0.32, c(rgb, 0.85)], [1, c(deep, 0.42)]],
-      f1: [[0, c(rgb, 0.92)], [0.35, c(mixRgb(rgb, BLK, 0.14), 0.80)], [1, c(fade, 0.36)]],
-      chroma,
-      burstAlphaScale: 1 - 0.45 * chroma,
-      dashRgb,
+      s0: [[0, c(core, 1)], [0.35, c(mid, 0.88)], [1, c(rgb, 0.34)]],
+      s1: [[0, c(core2, 1)], [0.30, c(mid2, 0.84)], [1, c(deep, 0.32)]],
+      s2: [[0, c(core, 1)], [0.30, c(mid, 0.80)], [1, c(rgb, 0.30)]],
       atmos0: csv(mid2),
       atmos1: csv(deep),
       comet: csv(mixRgb(rgb, WHT, 0.42)),
-      rim: csv(rim)
+      rim: csv(mixRgb(rgb, WHT, 0.58))
     };
   }
 
@@ -2447,27 +2425,14 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   function buildOuterGradients() {
     if (!RMAX) return;
     curPal = buildPaletteFromRgb(halo.curRgb);
-    curPal.enabled = halo.modelColor;
     const mkG = (stops, r1) => {
       const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, r1);
       stops.forEach(s => g.addColorStop(s[0], s[1]));
       return g;
     };
-    for (const key of ['s0','s1','s2','h0','h1','h2','f0','f1']) {
-      const stops = curPal[key] || curPal['s' + key[1]];
-      GR[key] = mkG(stops, RMAX * 0.95);
-    }
-  }
-
-  function setText(el, value) {
-    if (el.textContent !== value) el.textContent = value;
-  }
-  // Compare generated markup before the browser normalizes it.
-  const panelHtml = new WeakMap();
-  function setPanelHtml(el, html) {
-    if (panelHtml.get(el) === html) return;
-    el.innerHTML = html;
-    panelHtml.set(el, html);
+    GR.s0 = mkG(curPal.s0, RMAX * 0.95);
+    GR.s1 = mkG(curPal.s1, RMAX * 0.95);
+    GR.s2 = mkG(curPal.s2, RMAX * 0.95);
   }
 
   function syncDesiredRgb() {
@@ -2480,7 +2445,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const picked = halo.customPicked?.[fam] ? halo.modelColors[fam] : (baseMap[fam] || baseMap.gpt);
     halo.tgtRgb = [...picked];
     const famEl = document.getElementById('cpActiveFam');
-    if (famEl) setText(famEl, (halo.previewFamily !== 'auto' ? 'PIN:' : 'LIVE:') + fam.toUpperCase());
+    if (famEl) famEl.textContent = (halo.previewFamily !== 'auto' ? 'PIN:' : 'LIVE:') + fam.toUpperCase();
     document.querySelectorAll('.cp-row').forEach(r => r.classList.toggle('act', r.dataset.cfam === fam));
   }
 
@@ -2502,18 +2467,13 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       { ...P(-0.12, RO + 40), z: 1.45, hold: 3.1, name: '外缘耀斑掠影 1.45× (半近景清晰)' }
     ];
     shotI = 0; shotT = 0; camPhase = 'hold';
-    if (!manualCam.isManualActive() || !cam.x) Object.assign(cam, shots[0]);
+    Object.assign(cam, shots[0]);
   }
 
-  const manualCam = window.__haloCam;
-  let lanePad = 0, returnMargin = 0;
-  function clampCam(manualActive = false) {
+  function clampCam() {
     const hw = W / (2 * cam.z), hh = H / (2 * cam.z);
-    // Fade overscan with the return shot so an off-center 1x view never snaps.
-    const margin = (manualActive ? 1 : returnMargin) / Math.max(1, cam.z);
-    const mx = W * 0.16 * margin, my = H * 0.11 * margin;
-    cam.x = Math.max(hw - mx, Math.min(W - hw + mx, cam.x));
-    cam.y = Math.max(hh - my, Math.min(H - hh + my, cam.y));
+    cam.x = Math.max(hw, Math.min(W - hw, cam.x));
+    cam.y = Math.max(hh, Math.min(H - hh, cam.y));
   }
 
   function jumpNextShot() {
@@ -2530,17 +2490,11 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     jumpNextShot();
   }
 
-  function updateCam(dt, elapsed) {
+  function updateCam(dt) {
     uiState.smX += (uiState.mouseX - uiState.smX) * (1 - Math.exp(-dt * 4.2));
     uiState.smY += (uiState.mouseY - uiState.smY) * (1 - Math.exp(-dt * 4.2));
     if (!C.camera || !shots.length) {
       cam.x = W / 2; cam.y = H / 2; cam.z = 1;
-      return;
-    }
-    const state = manualCam.step(dt, cam, elapsed);
-    if (state === 'manual') { clampCam(true); return; }
-    if (state === 'return_to_auto') {
-      camPhase = 'move'; shotT = 0; camFrom = { ...cam }; returnMargin = 1;
       return;
     }
     const cur = shots[shotI], nxt = shots[(shotI + 1) % shots.length];
@@ -2573,7 +2527,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       }
     } else {
       const dur = 2.15, e = easeIO(Math.min(1, shotT / dur));
-      if (returnMargin) returnMargin = 1 - e;
       const nz = zf(nxt.z);
       const lz = Math.log(Math.max(1, camFrom.z)) + (Math.log(Math.max(1, nz)) - Math.log(Math.max(1, camFrom.z))) * e;
       let z = Math.exp(lz);
@@ -2751,17 +2704,12 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     flyBands = Array.from({ length: 7 }, newFlyBand);
     flyers = Array.from({ length: Math.round(Math.min(650, 260 + W * 0.22) * C.flyerCount) }, () => newFlyer(true));
   }
-  let laneKey;
-  const targetLaneKey = () => [uiState.theme, halo.modelColor, ...halo.tgtRgb].join('/');
   function buildLanes() {
-    laneKey = targetLaneKey();
-    laneC = mkd(W + 2 * lanePad, H + 2 * lanePad, DPR);
+    laneC = mkd(W, H, DPR);
     const x = laneC.x;
-    x.translate(lanePad, lanePad);
-    const ink = halo.modelColor ? halo.tgtRgb.join(',') : isLightStage() ? getTS().laneRgb : '210,205,235';
     for (let i = 0; i < 620; i++) {
       const a = rr(-thS, thS);
-      x.strokeStyle = isLightStage() ? `rgba(${ink},${rr(0.075, 0.16)})` : `rgba(${ink},${rr(0.01, 0.034)})`; x.lineWidth = isLightStage() ? rr(0.75, 1.35) : rr(0.55, 1.05);
+      x.strokeStyle = isLightStage() ? `rgba(${getTS().laneRgb},${rr(0.075, 0.16)})` : `rgba(210,205,235,${rr(0.01, 0.034)})`; x.lineWidth = isLightStage() ? rr(0.75, 1.35) : rr(0.55, 1.05);
       const r0 = RO + 4, r1 = rr(RO + 60, RMAX * 0.8);
       x.beginPath(); x.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); x.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); x.stroke();
     }
@@ -3104,10 +3052,8 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     }
     for (const key in buckets) {
       const arr = buckets[key], f0 = arr[0];
-      S.strokeStyle = f0.tint ? GR.f1 : GR.f0;
-      const bright = bursts ? C.burstBright : C.flyerBright;
-      S.globalAlpha = Math.min(1, FLY_A[f0.lv] * bright * (isLightStage() ? .80 : .65))
-        * (bursts ? curPal.burstAlphaScale : 1);
+      S.strokeStyle = f0.tint ? GR.s1 : GR.s0;
+      S.globalAlpha = Math.min(1, FLY_A[f0.lv] * (bursts ? C.burstBright : C.flyerBright) * (isLightStage() ? 0.80 : 0.65));
       S.lineWidth = ((key % 1000) >= 100 ? 1.4 : 0.8) * C.flyerWidth * (isLightStage() ? 1.28 : 1);
       S.beginPath();
       for (let i = 0; i < arr.length; i += 2) {
@@ -3116,43 +3062,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
         const ca = Math.cos(a), sa = Math.sin(a);
         S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * r1, cy + sa * r1);
       }
-      S.stroke();
-    }
-    S.globalAlpha = 1;
-  }
-
-  function drawOuterNear(r0, tsS, ltStage) {
-    const col = { dash: [], tip: [] };
-    drawStrands(strandLayers[2], col);
-    drawStrands(strandLayers[4], col);
-    drawStrands(strandLayers[3], null);
-    const dash = 'rgb(' + curPal.dashRgb.join(',') + ')';
-    S.strokeStyle = dash; S.lineWidth = ltStage ? 1.35 : 1.05;
-    for (const lv of [0.35, 0.65, 1]) {
-      S.globalAlpha = Math.min(1, lv * C.dashBright * (ltStage ? 0.86 : 1)); S.beginPath();
-      const dp = col.dash;
-      for (let i = 0; i < dp.length; i += 5) {
-        const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
-        S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2]));
-        S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
-      }
-      S.stroke();
-    }
-    const tealTip = ltStage && !halo.modelColor;
-    S.fillStyle = tealTip ? tsS.tealHex : dash;
-    for (let i = 0; i < col.tip.length; i += 4) {
-      S.globalAlpha = Math.min(1, col.tip[i + 3] * (ltStage ? 0.95 : 1.2));
-      const r = r0 + col.tip[i + 2];
-      const x = cx + col.tip[i] * r, y = cy + col.tip[i + 1] * r;
-      S.fillRect(x - .8, y - .8, 1.6, 1.6);
-    }
-    drawFlyers(true);
-    S.strokeStyle = GR.s0;
-    for (const f of flares) {
-      const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
-      const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)));
-      S.globalAlpha = Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1)); S.lineWidth = ltStage ? 1.15 : 0.85;
-      radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.48, r0, L, f.seed, 0.4);
       S.stroke();
     }
     S.globalAlpha = 1;
@@ -3182,49 +3091,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       S.beginPath(); S.arc(0, 0, RO, 0, TAU); S.arc(0, 0, R, 0, TAU, true);
       S.fillStyle = '#040506'; S.fill('evenodd');
     }
-    const tick = (step, fn) => {
-      const n0 = Math.floor((-thV - 0.05 - ringRot) / step), n1 = Math.ceil((thV + 0.05 - ringRot) / step);
-      for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n, a); }
-    };
-    const RB = rimW(), rimCol = curPal.rim;
-    const minRimStep = 2.2 / Math.max(200, R);
-    const rimStep = Math.max(minRimStep, (0.24 / C.rimDensity) * Math.PI / 180);
-    const A = window.__haloAudio.getState(), audioDrive = window.__haloAudio.getImpact();
-    const spectrum = A.enabled && A.spectrum && A.activity > .01;
-    const maxTick = RB + 2;
-    const spectrumArc = Math.asin(Math.min(1, H / (2 * R)));
-    const rimRgb = ltRg && !halo.modelColor ? '5,8,15' : rimCol;
-    function segment(ca, sa, start, end) {
-      S.moveTo(ca * start, sa * start); S.lineTo(ca * end, sa * end);
-    }
-    S.beginPath();
-    tick(rimStep, (ca, sa, n, a) => {
-      const major = n % 6 === 0;
-      const hi = hash(n), ho = hash(n + 77);
-      const baseI = major ? RB : RB * (0.5 + 0.35 * hi);
-      const baseO = major ? RB : RB * (0.5 + 0.35 * ho);
-      let li = baseI, lo = baseO;
-      if (spectrum) {
-        const u = Math.min(1, Math.abs(a) / spectrumArc);
-        const vL = window.__haloAudio.sampleRim(u, 0), vR = window.__haloAudio.sampleRim(u, 1);
-        const floor = major ? 0.24 : 0.14;
-        const dynI = Math.min(maxTick, RB * (floor + 1.11 * audioDrive * Math.pow(vL, .88) * (.88 + .12 * hi)));
-        const dynO = Math.min(maxTick, RB * (floor + 1.11 * audioDrive * Math.pow(vR, .88) * (.88 + .12 * ho)));
-        li += (dynI - baseI) * A.activity;
-        lo += (dynO - baseO) * A.activity;
-      }
-      segment(ca, sa, R + 1.5, R + 1.5 + li);
-      segment(ca, sa, RO - 1.5, RO - 1.5 - lo);
-    });
-    if (!ltRg) {
-      S.globalCompositeOperation = 'lighter';
-      S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.06 * C.rimBright)})`;
-      S.lineWidth = 2.2; S.stroke();
-    }
-    S.globalCompositeOperation = 'source-over';
-    S.strokeStyle = `rgba(${rimRgb},${ltRg ? 0.92 : Math.min(1, 0.78 * C.rimBright)})`;
-    S.lineWidth = ltRg ? 1.25 : 0.85; S.stroke();
-    // Cards retain the entire band width, above the spectrum.
     const effScale = cam.z * DPR;
     let slotBudget = 2;
     for (const s of slots) {
@@ -3253,6 +3119,28 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       }
       S.restore();
     }
+    const tick = (step, fn) => {
+      const n0 = Math.floor((-thV - 0.05 - ringRot) / step), n1 = Math.ceil((thV + 0.05 - ringRot) / step);
+      for (let n = n0; n <= n1; n++) { const a = n * step + ringRot; fn(Math.cos(a), Math.sin(a), n); }
+    };
+    const RB = rimW(), rimCol = curPal.rim;
+    const minRimStep = 2.2 / Math.max(200, R);
+    const rimStep = Math.max(minRimStep, (0.24 / C.rimDensity) * Math.PI / 180);
+    S.beginPath();
+    tick(rimStep, (ca, sa, n) => {
+      const m = ((n % 6) + 6) % 6;
+      const li = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n));
+      const lo = m === 0 ? RB : RB * (0.5 + 0.35 * hash(n + 77));
+      S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
+      S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
+    });
+    if (!ltRg) {
+      S.globalCompositeOperation = 'lighter';
+      S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.06 * C.rimBright)})`; S.lineWidth = 2.2; S.stroke();
+    }
+    S.globalCompositeOperation = 'source-over';
+    const rimRgb = ltRg ? '5,8,15' : rimCol;
+    S.strokeStyle = `rgba(${rimRgb},${ltRg ? 0.92 : Math.min(1, 0.78 * C.rimBright)})`; S.lineWidth = ltRg ? 1.25 : 0.85; S.stroke();
     const arc = (r, lw, a) => { S.strokeStyle = `rgba(${rimRgb},${ltRg ? a * 0.96 : a * 0.88})`; S.lineWidth = ltRg ? lw * 1.28 : lw; S.beginPath(); S.arc(0, 0, r, -thV, thV); S.stroke(); };
     arc(R, 1.5, 1); arc(R + RB + 3, 0.75, 0.72); arc(RO - RB - 3, 0.75, 0.70); arc(RO, 1.45, 0.98);
     S.restore();
@@ -3301,8 +3189,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       return;
     }
     chkEl.style.opacity = '1';
-    const maxRight = uiState.ver === 'V2' && W > 1020 ? W - 408 : W - 16;
-    const bx = clamp(box.x, minLeft, Math.max(minLeft, maxRight - calloutWidth));
+    const bx = clamp(box.x, minLeft, Math.max(minLeft, W - calloutWidth - 16));
     const by = clamp(box.y, 16, H - calloutHeight - 16);
     chkEl.style.transform = `translate(${Math.round(bx)}px,${Math.round(by)}px)`;
     S.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -3353,15 +3240,14 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const lbl = document.getElementById('lblStageBlur');
       if (rng && document.activeElement !== rng && forceUi) rng.value = String(baseBlur);
       if (lbl) {
-        setText(lbl, (liveBlur < 0.05 && baseBlur > 0)
+        lbl.textContent = (liveBlur < 0.05 && baseBlur > 0)
           ? `清晰 · ${cam.z.toFixed(1)}×`
-          : `${liveBlur.toFixed(1)}px · ${cam.z.toFixed(1)}×`);
+          : `${liveBlur.toFixed(1)}px · ${cam.z.toFixed(1)}×`;
       }
     }
   }
 
-  function drawStage(dt, elapsed) {
-    window.__haloAudio.update(elapsed);
+  function drawStage(dt) {
     // Smooth 600ms RGB tint lerp
     syncDesiredRgb();
     let dirtyGrad = false;
@@ -3372,8 +3258,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
         dirtyGrad = true;
       }
     }
-    if (dirtyGrad || curPal.enabled !== halo.modelColor) buildOuterGradients();
-    if (!dirtyGrad && laneKey !== targetLaneKey()) buildLanes();
+    if (dirtyGrad) buildOuterGradients();
 
     halo.load += (halo.targetLoad - halo.load) * (1 - Math.exp(-dt * 1.6));
     halo.burst *= Math.exp(-dt * 0.72);
@@ -3386,7 +3271,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     if (beatT <= 0) { beatT += PATTERN[beatI++ % PATTERN.length] * 0.92 / effTempo; sinceBeat = 0; beatN++; onBeat(); }
     env = Math.exp(-sinceBeat * 4.5);
 
-    updateCam(dt, elapsed);
+    updateCam(dt);
     updateDynamicFocus(false);
 
     for (let i = pulses.length - 1; i >= 0; i--) { const p = pulses[i]; p.c += p.v * dt; p.life -= dt; if (p.life <= 0) pulses.splice(i, 1); }
@@ -3510,9 +3395,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     }
     G.restore(); S.restore();
 
-    // Keep chromatic bursts from adding up to white.
-    S.globalCompositeOperation = ltStage || curPal.chroma > 0 ? 'source-over' : 'lighter';
-    S.drawImage(laneC, -lanePad, -lanePad, W + 2 * lanePad, H + 2 * lanePad);
+    // Outer 5-layer beams
+    S.globalCompositeOperation = beamOp;
+    S.drawImage(laneC, 0, 0, W, H);
     if (C.atmos > 0) {
       const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7);
       ag.addColorStop(0, `rgba(${curPal.atmos0},${0.07 * C.atmos})`);
@@ -3524,15 +3409,44 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     for (const h of hazes) {
       const e = Math.min(1, h.age / 0.12) * (h.age > h.life ? Math.max(0, 1 - (h.age - h.life) / 0.6) : 1);
       if (e <= 0.01) continue;
-      S.strokeStyle = GR['h' + (h.tint % 3)]; S.globalAlpha = Math.min(1, h.alpha * e * 0.55 * C.hazeBright); S.lineWidth = 0.55;
       radialLines(h.a + ringRot - h.w / 2, h.a + ringRot + h.w / 2, OSTEP * 0.6, r0, h.cur * span, h.seed, 0.45);
-      S.stroke();
+      S.strokeStyle = GR['s' + (h.tint % 3)]; S.globalAlpha = Math.min(1, h.alpha * e * 0.55 * C.hazeBright); S.lineWidth = 0.55; S.stroke();
     }
     drawStrands(strandLayers[0], null);
     drawStrands(strandLayers[1], null);
     drawFlyers(false);
 
-    drawOuterNear(r0, tsS, ltStage);
+    const col = { dash: [], tip: [] };
+    drawStrands(strandLayers[2], col);
+    drawStrands(strandLayers[4], col);
+    drawStrands(strandLayers[3], null);
+    S.strokeStyle = ltStage ? tsS.inkMain : '#fff'; S.lineWidth = ltStage ? 1.35 : 1.05;
+    for (const lv of [0.35, 0.65, 1]) {
+      S.globalAlpha = Math.min(1, lv * C.dashBright * (ltStage ? 0.86 : 1)); S.beginPath();
+      const dp = col.dash;
+      for (let i = 0; i < dp.length; i += 5) {
+        const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
+        S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2]));
+        S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
+      }
+      S.stroke();
+    }
+    S.fillStyle = ltStage ? tsS.tealHex : '#fff';
+    for (let i = 0; i < col.tip.length; i += 4) {
+      S.globalAlpha = Math.min(1, col.tip[i + 3] * (ltStage ? 0.95 : 1.2));
+      const r = r0 + col.tip[i + 2];
+      S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6);
+    }
+    drawFlyers(true);
+    S.strokeStyle = GR.s0;
+    for (const f of flares) {
+      const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
+      const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)));
+      radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.48, r0, L, f.seed, 0.4);
+      S.globalAlpha = Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1)); S.lineWidth = ltStage ? 1.15 : 0.85; S.stroke();
+    }
+    S.globalAlpha = 1;
+
     drawRing(dt);
 
     // 2-stage low-res glow pyramid (dark mode only; eye-care mode avoids bright bloom haze)
@@ -3624,11 +3538,11 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const hitPct = (today.cacheHitRatio != null ? today.cacheHitRatio : 90.3);
 
     // 1. Top 5 Desensitized Performance KPIs (Zero daily volume / order count leak!)
-    setText(document.getElementById('k0'), okRateNum.toFixed(1) + '%');
-    setText(document.getElementById('k1'), avgTps + ' t/s');
-    setText(document.getElementById('k2'), peakTps + ' t/s');
-    setText(document.getElementById('k3'), hitPct + '%');
-    setText(document.getElementById('k4'), '4 / 4 正常');
+    document.getElementById('k0').textContent = okRateNum.toFixed(1) + '%';
+    document.getElementById('k1').textContent = avgTps + ' t/s';
+    document.getElementById('k2').textContent = peakTps + ' t/s';
+    document.getElementById('k3').textContent = hitPct + '%';
+    document.getElementById('k4').textContent = '4 / 4 正常';
 
     const segs = document.querySelectorAll('.kpi .seg i');
     const widths = [
@@ -3641,13 +3555,13 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     segs.forEach((seg, idx) => { if (widths[idx] != null) seg.style.width = Math.round(widths[idx]) + '%'; });
 
     // 2. Stage Bottom-Right Summary & Desensitized Leader-Line Callout (Zero daily throughput leak!)
-    setText(document.getElementById('stBig'), `全线服务正常 · 多模型智能调度 · 缓存命中 ${hitPct}%`);
-    setText(document.getElementById('stSm'), `均值 ${avgTps} tok/s · 峰值 ${peakTps} tok/s · 原生流式低延迟直连`);
+    document.getElementById('stBig').textContent = `全线服务正常 · 多模型智能调度 · 缓存命中 ${hitPct}%`;
+    document.getElementById('stSm').textContent = `均值 ${avgTps} tok/s · 峰值 ${peakTps} tok/s · 原生流式低延迟直连`;
 
     if (latest) {
       const stOk = (latest.status || 200) < 400;
-      setText(document.getElementById('chkK'), `GATEWAY · ${shortModel(latest.model).toUpperCase()} · ${stOk ? 'ONLINE' : 'FAILOVER'}`);
-      setText(document.getElementById('chkV'), `均值 ${avgTps} t/s · 峰值 ${peakTps} t/s · 缓存命中 ${hitPct}%`);
+      document.getElementById('chkK').textContent = `GATEWAY · ${shortModel(latest.model).toUpperCase()} · ${stOk ? 'ONLINE' : 'FAILOVER'}`;
+      document.getElementById('chkV').textContent = `均值 ${avgTps} t/s · 峰值 ${peakTps} t/s · 缓存命中 ${hitPct}%`;
       halo.modelFamily = detectFamily(latest.model);
     }
 
@@ -3655,11 +3569,11 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const feedEl = document.getElementById('feed');
     const rowPx = Math.max(17, (parseFloat(getComputedStyle(feedEl).fontSize) || 13) * 1.44 + 2);
     const maxRows = clamp(Math.floor((feedEl.clientHeight || 152) / rowPx), 5, 11);
-    setPanelHtml(feedEl, feedPool.slice(-maxRows).map(item => {
+    feedEl.innerHTML = feedPool.slice(-maxRows).map(item => {
       const st = item.status || 200;
       const ok = st >= 200 && st < 300;
       return `<div><span class="n">${esc(item.timeStr)}</span><span class="vb ${ok ? 'read' : 'qa'}">${esc(st)}</span>${esc(shortModel(item.model))} · 输入 ${fmtTokens(item.in)} / 输出 ${fmtTokens(item.out)}</div>`;
-    }).join(''));
+    }).join('');
 
     // 4. Panel #3: Desensitized 9-Line Station Telemetry (#code)
     renderPanel3Desensitized(data);
@@ -3671,7 +3585,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const active = Number(m.share) > 0 || Number(m.requests) > 0;
       rHtml += `<span class="nm">${esc(shortModel(m.name))}</span><span><span class="chip ${active ? 'on' : 'done'}">${active ? 'ONLINE' : 'STANDBY'}</span></span><span><span class="chip done">READY</span></span><span><span class="chip ${cls}">${m.share}%</span></span>`;
     });
-    setPanelHtml(document.getElementById('routes'), rHtml);
+    document.getElementById('routes').innerHTML = rHtml;
 
     // 6. Panel #7: Recent 12 Calls & Output Speed Bars (#agents) — use valid non-zero requests
     const recent12 = feedPool.slice(-12).reverse();
@@ -3684,10 +3598,10 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const tsA = getTS(), ltP = tsA.isLight;
       const emptyCell = ltP ? tsA.emptyCell : '#1d1f24';
       const col = !ok ? (ltP ? tsA.pinkHex : '#f0a6c6') : (idx === 0 ? (ltP ? tsA.pinkHex : '#f0a6c6') : (ltP ? tsA.tealHex : '#98e0cf'));
-      setText(row.children[0], String(item.timeStr || '00:00:00').slice(3));
-      setText(row.children[1], String(item.agent || 'api').slice(0, 6));
+      row.children[0].textContent = String(item.timeStr || '00:00:00').slice(3);
+      row.children[1].textContent = String(item.agent || 'api').slice(0, 6);
       for (let k = 0; k < 6; k++) cells[k].style.background = k < lv ? col : emptyCell;
-      setText(row.children[3], item.tokPerSec > 0 ? Math.round(item.tokPerSec) + 't/s' : fmtMs(item.ms));
+      row.children[3].textContent = item.tokPerSec > 0 ? Math.round(item.tokPerSec) + 't/s' : fmtMs(item.ms);
       row.children[3].className = 'st' + (idx === 0 ? ' w' : '');
     });
 
@@ -3721,7 +3635,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
     const opt9 = P3_LINE9_OPTIONS[p3Line9Mode % P3_LINE9_OPTIONS.length];
     const bEl = document.getElementById('btnP3Mode');
-    if (bEl) setText(bEl, opt9.btn);
+    if (bEl) bEl.textContent = opt9.btn;
 
     // 方案 ① 定制终稿文案 + 脱敏 009 行
     const lines = [
@@ -3736,9 +3650,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       [opt9.key, opt9.val()]
     ];
 
-    setPanelHtml(document.getElementById('code'), lines.map((p, idx) =>
+    document.getElementById('code').innerHTML = lines.map((p, idx) =>
       `<div><span class="ln">${String(idx + 1).padStart(3, '0')}</span><span class="op">${esc(p[0])} = </span><span class="fn">${esc(p[1])}</span></div>`
-    ).join(''));
+    ).join('');
   }
 
   function fireHaloPulse(latest) {
@@ -3772,7 +3686,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     refreshLiveSlots(2, 0.9);
   }
 
-  let advGrid, gridW, gridH;
   function drawAdv(dt) {
     const ctx = cAdv.x, w = cAdv.w, h = cAdv.h;
     if (!ctx || w < 4 || h < 4) return;
@@ -3807,12 +3720,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     ctx.fillStyle = ltAdv ? (isBurst ? tsAdv.panelBurstFade : tsAdv.panelFade) : (isBurst ? 'rgba(14,15,18,0.17)' : 'rgba(14,15,18,0.23)');
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = ltAdv ? tsAdv.panelGridDot : 'rgba(120,125,135,0.22)';
-    if (!advGrid || gridW !== w || gridH !== h) {
-      gridW = w; gridH = h;
-      advGrid = new Path2D();
-      for (let gx = 6; gx < w; gx += 14) for (let gy = 6; gy < h; gy += 14) advGrid.rect(gx, gy, 1, 1);
-    }
-    ctx.fill(advGrid);
+    for (let gx = 6; gx < w; gx += 14) for (let gy = 6; gy < h; gy += 14) ctx.fillRect(gx, gy, 1, 1);
 
     const groups = { cache: [], in: [], out: [] };
     const step = 22 * spMult * dt, tail = 2.4 + spMult * 2.8;
@@ -3838,7 +3746,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     }
     const btns = document.querySelectorAll('#advBtns span');
     const idx = isBurst ? 2 : isActive ? 1 : 0;
-    setText(btns[2], isErr ? '异常 ERR' : '高峰 BURST');
+    btns[2].textContent = isErr ? '异常 ERR' : '高峰 BURST';
     btns.forEach((b, i) => {
       b.classList.toggle('on', i === idx);
       b.classList.toggle('active', i === 1 && idx === 1);
@@ -4040,13 +3948,13 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     if (fetched) {
       liveConnected = true;
       dot.classList.remove('sim');
-      setText(txt, '全线服务正常 · 实时状态同步中');
+      txt.textContent = '全线服务正常 · 实时状态同步中';
       const isNewCall = lastSeq !== null && fetched.seq > lastSeq;
       lastSeq = fetched.seq;
       applyTelemetrySnapshot(fetched, isNewCall);
     } else if (!lastSnapshot) {
       dot.classList.add('sim');
-      setText(txt, '全线服务正常 · 实时监控在线');
+      txt.textContent = '全线服务正常 · 实时监控在线';
       applyTelemetrySnapshot(createFallbackSnapshot(), false);
     }
     inFlight = false;
@@ -4107,13 +4015,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     cy = H * 0.5;
     R = Math.max(H * 0.78, designWidth * 0.305);
     RO = R + Math.max(92 * stageScale, Math.min(242 * stageScale, H * 0.30, W * 0.132)) * C.ringWidth;
-    // On portrait screens the cabin fills the width. Keep the arc in the exposed strip.
-    if (W <= 740 && H > W) cx = W * .44 - Math.sqrt(R * R - Math.pow(H * .42, 2));
-    manualCam.setGeometry({ W, H, cx, cy, R, RO });
-    lanePad = Math.ceil(Math.max(W * .16, H * .11)) + 4;
-    RMAX = Math.hypot(W - cx + W * .16, H * .61) + 60;
-    thV = Math.asin(Math.min(1, (H * .61 + 60) / R));
-    thS = Math.asin(Math.min(1, (H * .61 + 40) / RO));
+    RMAX = Math.hypot(W - cx, H / 2) + 60;
+    thV = Math.asin(Math.min(1, (H / 2 + 60) / R));
+    thS = Math.asin(Math.min(1, (H / 2 + 40) / RO));
     buildWeb(); buildLanes(); buildCards(); buildOuter();
     trailC = mkd(2 * R + 4, 2 * R + 4, 1);
     glowC = document.createElement('canvas');
@@ -4144,10 +4048,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
   let last = performance.now();
   function frame(now) {
-    const elapsed = Math.max(0, (now - last) / 1000);
-    const dt = Math.min(0.05, elapsed); last = now; T += dt;
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
     if (ready && !document.hidden) {
-      drawStage(dt, elapsed);
+      drawStage(dt);
       drawAdv(dt);
       if ((panelTick++ % 3) === 0) { drawDiff(); drawVal(); drawIdx(); }
     }
@@ -4176,7 +4079,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   function restoreHackerTexts(root) {
     if (!root) return;
     root.querySelectorAll('[data-hacker-txt]').forEach(el => {
-      if (el.dataset.origTxt != null) setText(el, el.dataset.origTxt);
+      if (el.dataset.origTxt != null) el.textContent = el.dataset.origTxt;
     });
   }
 
@@ -4190,7 +4093,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
     if (hackerRaf) {
       cancelAnimationFrame(hackerRaf);
-      stack.style.height = '';
       hackerRaf = 0;
     }
     restoreHackerTexts(paneHome);
@@ -4217,9 +4119,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       if (el.dataset.origTxt == null) el.dataset.origTxt = el.textContent;
     });
 
-    // Scrambled glyphs can wrap differently until the original text returns.
-    const zoom = stack.currentCSSZoom || Number(getComputedStyle(dock).zoom) || 1;
-    stack.style.height = (stack.getBoundingClientRect().height / zoom) + 'px';
     const stackRect = fxC.getBoundingClientRect();
     const cw = Math.max(1, stackRect.width);
     const ch = Math.max(1, stackRect.height);
@@ -4337,14 +4236,14 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
           const orig = el.dataset.origTxt || '';
           const lockCount = Math.floor(orig.length * clamp(globalRawP * 1.22, 0, 1));
           if (lockCount >= orig.length) {
-            setText(el, orig);
+            el.textContent = orig;
           } else {
             let out = orig.slice(0, lockCount);
             for (let k = lockCount; k < orig.length; k++) {
               const ch0 = orig[k];
               out += (ch0 === ' ' || ch0 === '·') ? ch0 : HACKER_GLYPHS[(rnd() * HACKER_GLYPHS.length) | 0];
             }
-            setText(el, out);
+            el.textContent = out;
           }
         });
 
@@ -4409,7 +4308,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
         inPane.style.visibility = '';
         inMods.forEach(m => { m.el.style.clipPath = ''; });
         restoreHackerTexts(inPane);
-        stack.style.height = '';
       }
     }
 
@@ -4473,7 +4371,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       uiState.customBlur = parseFloat(e.target.value) || 0;
       applyStageBlur();
       const lbl = document.getElementById('lblStageBlur');
-      if (lbl && cam.z > 1.35) setText(lbl, `远景${uiState.customBlur.toFixed(1)}px`);
+      if (lbl && cam.z > 1.35) lbl.textContent = `远景${uiState.customBlur.toFixed(1)}px`;
     });
     rngStageBlur.addEventListener('dblclick', () => {
       uiState.customBlur = null;
@@ -4661,24 +4559,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     });
   }
 
-  const mode = document.createElement('select');
-  mode.id = 'camMode';
-  mode.innerHTML = '<option value="hybrid">自动+手动</option><option value="auto_only">自动运镜</option><option value="manual">手动运镜（不会自动恢复）</option>';
-  const label = document.createElement('label');
-  label.className = 'crow';
-  label.append('运镜模式', mode);
-  colorPop.append(label);
-  const configureCamera = () => manualCam.configure({ mode: mode.value }, cam);
-  mode.onchange = configureCamera;
-  manualCam.bind(stage, cam, { touch: true, toggleMode() {
-    mode.selectedIndex = (mode.selectedIndex + 1) % mode.length;
-    configureCamera();
-  } });
-  initAudioUI(colorPop, matchMedia('(pointer: coarse), (max-width: 740px)').matches);
-
   // Boot sequence
-  syncDesiredRgb();
-  halo.curRgb = [...halo.tgtRgb];
   syncHudView();
   resizeAll();
   pollLiveTelemetry();
