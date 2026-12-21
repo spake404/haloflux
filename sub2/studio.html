@@ -2619,7 +2619,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const b = webBase.x;
     b.beginPath(); b.arc(0, 0, R, 0, TAU);
     const ts = getTS(), lt = ts.isLight;
-    const g = b.createRadialGradient(0, 0, R * 0.18, 0, 0, R);
+    const g = b.createRadialGradient(0, 0, R * (lt ? 0.18 : 0.2), 0, 0, R);
     if (lt) {
       g.addColorStop(0, ts.webStops[0]); g.addColorStop(0.72, ts.webStops[1]); g.addColorStop(1, ts.webStops[2]);
     } else {
@@ -2638,27 +2638,27 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       curves.push({ p0, c, p1 });
       const layer = rnd() < 0.7 ? -1 : (rnd() * 3) | 0;
       const x = layer < 0 ? b : webLayers[layer].x;
-      const al = Math.min(0.88, (layer < 0 ? 0.06 + Math.pow(rnd(), 2.4) * 0.34 : 0.12 + Math.pow(rnd(), 1.8) * 0.40) * C.webBright * (lt ? 1.15 : 1));
+      const al = !lt ? Math.min(1, (layer < 0 ? 0.03 + Math.pow(rnd(), 3) * 0.28 : 0.08 + Math.pow(rnd(), 2) * 0.34) * C.webBright) : Math.min(0.88, (layer < 0 ? 0.06 + Math.pow(rnd(), 2.4) * 0.34 : 0.12 + Math.pow(rnd(), 1.8) * 0.40) * C.webBright * (lt ? 1.15 : 1));
       const k = rnd();
       if (lt) {
         x.strokeStyle = k < 0.09 ? `rgba(${ts.curvePink},${al})` : k < 0.20 ? `rgba(${ts.curveTeal},${al})` : `rgba(${ts.curveInk},${al})`;
       } else {
         x.strokeStyle = k < 0.06 ? `rgba(240,166,198,${al})` : k < 0.12 ? `rgba(152,224,207,${al})` : `rgba(228,231,238,${al})`;
       }
-      x.lineWidth = lt ? rr(0.62, 1.32) : rr(0.45, 1.05);
+      x.lineWidth = lt ? rr(0.62, 1.32) : rr(0.4, 1.05);
       x.beginPath(); x.moveTo(p0.x, p0.y); x.quadraticCurveTo(c.x, c.y, p1.x, p1.y); x.stroke();
     }
     b.font = lt ? `700 6.5px ${FONT}` : `6px ${FONT}`; b.textBaseline = 'middle';
     for (let i = 0; i < 65; i++) {
       const rr_ = Math.sqrt(rnd()) * R * 0.92, a = rnd() * TAU;
       const px = Math.cos(a) * rr_, py = Math.sin(a) * rr_, s = rr(2, 4.4);
-      b.strokeStyle = lt ? `rgba(${ts.curveInk},${rr(0.55, 0.88)})` : `rgba(235,238,244,${rr(0.35, 0.78)})`; b.lineWidth = lt ? 1.1 : 0.85;
+      b.strokeStyle = lt ? `rgba(${ts.curveInk},${rr(0.55, 0.88)})` : `rgba(235,238,244,${rr(0.35, 0.78)})`; b.lineWidth = lt ? 1.1 : 0.8;
       b.beginPath(); b.arc(px, py, s, 0, TAU); b.stroke();
       if (rnd() < 0.35) { b.fillStyle = lt ? `rgba(${ts.curveInk},.88)` : 'rgba(200,204,212,.5)'; b.fillText('n' + ((rnd() * 99) | 0), px + 7, py); }
     }
     for (let k = 0; k < 3; k++) {
       const rad = R * rr(0.45, 0.85), a0 = rr(0, TAU), cnt = 22 + (rnd() * 12 | 0);
-      b.strokeStyle = lt ? `rgba(${ts.curveInk},.68)` : 'rgba(235,238,244,.52)'; b.lineWidth = lt ? 1.1 : 0.85;
+      b.strokeStyle = lt ? `rgba(${ts.curveInk},.68)` : 'rgba(235,238,244,.52)'; b.lineWidth = lt ? 1.1 : 0.8;
       for (let i = 0; i < cnt; i++) { const a = a0 + i * 0.022; b.beginPath(); b.arc(Math.cos(a) * rad, Math.sin(a) * rad, 2.2, 0, TAU); b.stroke(); }
     }
     all.forEach(c => c.x.restore());
@@ -2773,7 +2773,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const ink = halo.modelColor ? halo.tgtRgb.join(',') : isLightStage() ? getTS().laneRgb : '210,205,235';
     for (let i = 0; i < 620; i++) {
       const a = rr(-thS, thS);
-      x.strokeStyle = isLightStage() ? `rgba(${ink},${rr(0.075, 0.16)})` : `rgba(${ink},${rr(0.01, 0.034)})`; x.lineWidth = isLightStage() ? rr(0.75, 1.35) : rr(0.55, 1.05);
+      x.strokeStyle = isLightStage() ? `rgba(${ink},${rr(0.075, 0.16)})` : `rgba(${ink},${rr(0.01, 0.034)})`; x.lineWidth = isLightStage() ? rr(0.75, 1.35) : rr(0.5, 1);
       const r0 = RO + 4, r1 = rr(RO + 60, RMAX * 0.8);
       x.beginPath(); x.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); x.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); x.stroke();
     }
@@ -2820,7 +2820,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const s = String(name || 'IDLE').split('/').pop() || 'IDLE';
     return s.length > 13 ? s.slice(0, 12) + '…' : s;
   }
-  const TINTS_DARK = [[226, 228, 232], [226, 228, 232], [220, 224, 228], [220, 224, 228], [190, 182, 236], [142, 216, 200], [200, 206, 152], [232, 162, 190]];
+  const TINTS_DARK = [[232, 234, 240], [232, 234, 240], [232, 234, 240], [232, 234, 240], [196, 184, 246], [152, 224, 207], [206, 212, 150], [240, 166, 198]];
   const TINTS_LIGHT_RING = [[4, 7, 14], [4, 7, 14], [8, 13, 24], [8, 13, 24], [12, 34, 98], [4, 72, 66], [10, 46, 122], [132, 10, 56]];
   const getSlotTints = () => isLightRing() ? TINTS_LIGHT_RING : TINTS_DARK;
   const HEAD_TAGS = ['RELAY/02', 'EXTRACT', 'POOL 07', 'ROUTE M04', 'CACHE', 'STREAM', 'NODE 37', 'AGENT 09', 'BUFFER A', 'QUOTA', 'STEP 1284', 'SYNC'];
@@ -2845,7 +2845,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     }
   }
   function blockHeader(c, x0, x1, y, t) {
-    c.font = isLightRing() ? `800 4.9px ${FONT}` : `700 4.6px ${FONT}`; c.fillStyle = rgba(t, 1); c.fillText(pick(HEAD_TAGS), x0, y);
+    c.font = isLightRing() ? `800 4.9px ${FONT}` : `700 4.6px ${FONT}`; c.fillStyle = rgba(t, isLightRing() ? 1 : 0.95); c.fillText(pick(HEAD_TAGS), x0, y);
     c.fillStyle = rgba(t, isLightRing() ? 0.94 : 0.58); c.fillText(String((rnd() * 99) | 0).padStart(2, '0'), x1 - 7, y);
     c.fillStyle = rgba(t, isLightRing() ? 0.80 : 0.32); c.fillRect(x0, y + 6.0, x1 - x0, isLightRing() ? 0.92 : 0.48);
     return y + 7.9;
@@ -2868,7 +2868,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       c.font = isLightRing() ? `700 4.1px ${FONT}` : `500 3.9px ${FONT}`;
       while (y < y1 - 4.2) {
         c.fillStyle = rgba(t, isLightRing() ? 0.92 : 0.55); c.fillText(pick(KV_KEYS), x0, y);
-        const v = fmtSimNum(); c.fillStyle = rgba(t, 1); c.textAlign = 'right'; c.fillText(v, x1, y); c.textAlign = 'left';
+        const v = fmtSimNum(); c.fillStyle = rgba(t, isLightRing() ? 1 : 0.95); c.textAlign = 'right'; c.fillText(v, x1, y); c.textAlign = 'left';
         const bx = x0 + 15, bw = Math.max(0, x1 - x0 - 15 - v.length * 2.4 - 4);
         c.fillStyle = rgba(t, isLightRing() ? 0.34 : 0.16); c.fillRect(bx, y + 1.3, bw, isLightRing() ? 1.65 : 1.3);
         c.fillStyle = rgba(t, isLightRing() ? 0.98 : 0.75); c.fillRect(bx, y + 1.3, bw * rnd(), isLightRing() ? 1.65 : 1.3);
@@ -2878,10 +2878,10 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     spark(c, x0, x1, y0, y1, t) {
       const y = blockHeader(c, x0, x1, y0, t), top = y + 1, bot = y1 - 2, n = 36;
       c.fillStyle = rgba(t, isLightRing() ? 0.48 : 0.18); c.fillRect(x0, bot, x1 - x0, isLightRing() ? 0.85 : 0.4);
-      c.strokeStyle = rgba(t, 1); c.lineWidth = isLightRing() ? 1.25 : 0.6; c.beginPath();
+      c.strokeStyle = rgba(t, isLightRing() ? 1 : 0.95); c.lineWidth = isLightRing() ? 1.25 : 0.6; c.beginPath();
       let v = rnd(), lx = 0, ly = 0;
       for (let i = 0; i <= n; i++) { v = clamp(v + gauss() * 0.22, 0, 1); lx = x0 + (x1 - x0) * i / n; ly = bot - v * (bot - top); i ? c.lineTo(lx, ly) : c.moveTo(lx, ly); }
-      c.stroke(); c.fillStyle = isLightRing() ? '#075751' : '#e8eceb'; c.fillRect(lx - 1.1, ly - 1.1, 2.2, 2.2);
+      c.stroke(); c.fillStyle = isLightRing() ? '#075751' : '#fff'; const dot = isLightRing() ? 1.1 : 0.9; c.fillRect(lx - dot, ly - dot, 2 * dot, 2 * dot);
     },
     bars(c, x0, x1, y0, y1, t) {
       const y = blockHeader(c, x0, x1, y0, t), n = 6 + (rnd() * 8 | 0), bh = (y1 - y - 1) / n;
@@ -2889,7 +2889,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       for (let i = 0; i < n; i++) {
         const v = rr(0.12, 1), yy = y + i * bh;
         c.fillStyle = rgba(t, isLightRing() ? 0.88 : 0.38); c.fillText(String(i).padStart(2, '0'), x0, yy);
-        c.fillStyle = rgba(t, v > 0.85 ? 1 : (isLightRing() ? 0.94 : 0.68)); c.fillRect(x0 + 7.5, yy + 0.4, (x1 - x0 - 7.5) * v, Math.max(isLightRing() ? 1.25 : 0.9, bh - 1.0));
+        c.fillStyle = rgba(t, v > 0.85 ? 1 : (isLightRing() ? 0.94 : 0.68)); c.fillRect(x0 + 7.5, yy + 0.4, (x1 - x0 - 7.5) * v, Math.max(isLightRing() ? 1.25 : 0.9, bh - (isLightRing() ? 1.0 : 1.2)));
       }
     },
     grid(c, x0, x1, y0, y1, t) {
@@ -2916,7 +2916,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
   function drawLiveHeader(c, x0, x1, y, t, title, tag) {
     c.font = isLightRing() ? `800 5.7px ${RING_CJK_FONT}` : `600 5.4px ${RING_CJK_FONT}`;
-    c.fillStyle = rgba(t, 1); c.fillText(title, x0, y);
+    c.fillStyle = rgba(t, isLightRing() ? 1 : 0.96); c.fillText(title, x0, y);
     if (tag) {
       c.font = isLightRing() ? `700 5.0px ${RING_CJK_FONT}` : `600 4.7px ${RING_CJK_FONT}`;
       c.fillStyle = rgba(t, isLightRing() ? 0.96 : 0.68);
@@ -2935,10 +2935,10 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const bw = Math.max(10, (x1 - x0) * 0.42), bx = x1 - bw - 1;
       for (let i = 0; i < list.length && y < y1 - 4.4; i++) {
         const m = list[i], pct = clamp((Number(m.share) || 0) / 100, 0.05, 1);
-        c.fillStyle = rgba(t, i === 0 ? 1 : (isLightRing() ? 0.95 : 0.72));
+        c.fillStyle = rgba(t, i === 0 ? (isLightRing() ? 1 : 0.95) : (isLightRing() ? 0.95 : 0.72));
         c.fillText(shortMiniModel(m.name).toUpperCase().slice(0, 10), x0, y);
         for (let k = 0; k < 10; k++) {
-          c.fillStyle = rgba(t, k / 10 < pct ? (i === 0 ? 1 : (isLightRing() ? 0.94 : 0.75)) : (isLightRing() ? 0.34 : 0.14));
+          c.fillStyle = rgba(t, k / 10 < pct ? (i === 0 ? (isLightRing() ? 1 : 0.95) : (isLightRing() ? 0.94 : 0.75)) : (isLightRing() ? 0.34 : 0.14));
           c.fillRect(bx + k * (bw / 10), y + 0.7, Math.max(0.8, bw / 10 - 0.6), 2.3);
         }
         y += 5.5;
@@ -2973,7 +2973,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       ];
       for (let i = 0; i < rows.length && y < y1 - 4.4; i++) {
         c.font = isLightRing() ? `700 4.8px ${RING_CJK_FONT}` : `500 4.6px ${RING_CJK_FONT}`; c.fillStyle = rgba(t, isLightRing() ? 0.94 : 0.62); c.fillText(rows[i][0], x0, y);
-        c.font = isLightRing() ? `800 4.6px ${RING_CJK_FONT}` : `600 4.3px ${RING_CJK_FONT}`; c.fillStyle = (isErr && i === 0) ? (isLightRing() ? 'rgba(150,15,67,.98)' : 'rgba(240,166,198,.96)') : rgba(t, 1);
+        c.font = isLightRing() ? `800 4.6px ${RING_CJK_FONT}` : `600 4.3px ${RING_CJK_FONT}`; c.fillStyle = (isErr && i === 0) ? (isLightRing() ? 'rgba(150,15,67,.98)' : 'rgba(240,166,198,.96)') : rgba(t, isLightRing() ? 1 : 0.96);
         c.textAlign = 'right'; c.fillText(rows[i][1], x1 - 1, y + 0.2); c.textAlign = 'left';
         y += 5.7;
       }
@@ -3014,10 +3014,10 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     for (let yy = rr(1, pitch); yy < h - 2; yy += pitch) {
       if (rnd() < 0.15) continue;
       let xx = oz0 + rr(0, 3);
-      const idxRgb = isLightRing() ? '5,8,15' : '220,224,230';
-      if (rnd() < 0.48) { x.fillStyle = `rgba(${idxRgb},${isLightRing() ? rr(0.90, 1) : rr(0.55, 0.95)})`; x.fillText(String((rnd() * 999) | 0).padStart(3, '0'), xx, yy - 1); xx += 10.2; }
+      const idxRgb = isLightRing() ? '5,8,15' : '225,228,236';
+      if (rnd() < 0.48) { x.fillStyle = `rgba(${idxRgb},${isLightRing() ? rr(0.90, 1) : rr(0.55, 0.95)})`; x.fillText(String((rnd() * 999) | 0).padStart(3, '0'), xx, yy - 1); xx += isLightRing() ? 10.2 : 9.5; }
       const n = 1 + (rnd() * 3 | 0);
-      for (let i = 0; i < n && xx < oz1; i++) { x.fillStyle = `rgba(${idxRgb},${isLightRing() ? rr(0.86, 1) : rr(0.5, 0.95)})`; x.fillRect(xx, yy, rr(1.4, 2.7), isLightRing() ? 1.55 : 1.2); xx += rr(2.6, 3.8); }
+      for (let i = 0; i < n && xx < oz1; i++) { x.fillStyle = `rgba(${idxRgb},${isLightRing() ? rr(0.86, 1) : rr(0.5, 0.95)})`; x.fillRect(xx, yy, isLightRing() ? rr(1.4, 2.7) : rr(1.2, 2.4), isLightRing() ? 1.55 : 1.2); xx += isLightRing() ? rr(2.6, 3.8) : rr(2.4, 3.6); }
     }
     const cLo = document.createElement('canvas');
     cLo.width = Math.max(1, Math.ceil(c.width / 2)); cLo.height = Math.max(1, Math.ceil(c.height / 2));
@@ -3163,7 +3163,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     for (const f of flares) {
       const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
       const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)));
-      S.globalAlpha = Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1)); S.lineWidth = ltStage ? 1.15 : 0.85;
+      S.globalAlpha = Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1)); S.lineWidth = ltStage ? 1.15 : 0.8;
       radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.48, r0, L, f.seed, 0.4);
       S.stroke();
     }
@@ -3258,14 +3258,14 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     });
     if (!ltRg) {
       S.globalCompositeOperation = 'lighter';
-      S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.06 * C.rimBright)})`;
-      S.lineWidth = 2.2; S.stroke();
+      S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.07 * C.rimBright)})`;
+      S.lineWidth = 2.4; S.stroke();
     }
     S.globalCompositeOperation = 'source-over';
-    S.strokeStyle = `rgba(${rimRgb},${ltRg ? 0.92 : Math.min(1, 0.78 * C.rimBright)})`;
+    S.strokeStyle = `rgba(${rimRgb},${ltRg ? 0.92 : Math.min(1, 0.85 * C.rimBright)})`;
     S.lineWidth = ltRg ? 1.25 : 0.85; S.stroke();
-    const arc = (r, lw, a) => { S.strokeStyle = `rgba(${rimRgb},${ltRg ? a * 0.96 : a * 0.88})`; S.lineWidth = ltRg ? lw * 1.28 : lw; S.beginPath(); S.arc(0, 0, r, -thV, thV); S.stroke(); };
-    arc(R, 1.5, 1); arc(R + RB + 3, 0.75, 0.72); arc(RO - RB - 3, 0.75, 0.70); arc(RO, 1.45, 0.98);
+    const arc = (r, lw, a) => { S.strokeStyle = `rgba(${rimRgb},${ltRg ? a * 0.96 : a})`; S.lineWidth = ltRg ? lw * 1.28 : lw; S.beginPath(); S.arc(0, 0, r, -thV, thV); S.stroke(); };
+    arc(R, 1.5, 1); arc(R + RB + 3, ltRg ? 0.75 : 0.6, ltRg ? 0.72 : 0.58); arc(RO - RB - 3, ltRg ? 0.75 : 0.6, ltRg ? 0.70 : 0.55); arc(RO, ltRg ? 1.45 : 1.3, ltRg ? 0.98 : 0.95);
     S.restore();
   }
 
@@ -3316,9 +3316,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const by = clamp(box.y, 16, H - calloutHeight - 16);
     chkEl.style.transform = `translate(${Math.round(bx)}px,${Math.round(by)}px)`;
     S.setTransform(DPR, 0, 0, DPR, 0, 0);
-    S.strokeStyle = isLightStage() ? 'rgba(32,40,50,.38)' : 'rgba(230,233,238,.58)'; S.lineWidth = 0.9;
+    S.strokeStyle = isLightStage() ? 'rgba(32,40,50,.38)' : 'rgba(230,233,238,.58)'; S.lineWidth = isLightStage() ? 0.9 : 0.85;
     S.beginPath(); S.moveTo(anchor.x, anchor.y); S.lineTo(bx, by + 13); S.stroke();
-    S.fillStyle = isLightStage() ? getTS().tealHex : '#fff'; S.fillRect(anchor.x - 2, anchor.y - 2, 4, 4);
+    S.fillStyle = isLightStage() ? getTS().tealHex : '#fff'; const size = isLightStage() ? 4 : 3; S.fillRect(anchor.x - size / 2, anchor.y - size / 2, size, size);
   }
 
   /* ---------- Zoom-Linked Optical Rack-Focus (Wide = Soft Blur -> Zoom-In = 0px Crystal Clear!) ---------- */
@@ -3483,7 +3483,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       else { rPathW.moveTo(r.px, r.py); rPathW.lineTo(p.x, p.y); hasW = true; }
       r.px = p.x; r.py = p.y;
     }
-    if (hasW) { tx.strokeStyle = ltStage ? `rgba(${tsS.curveInk},${0.92 * C.runnerBright})` : `rgba(250,251,255,${0.72 * C.runnerBright})`; tx.lineWidth = ltStage ? 1.25 : 0.95; tx.stroke(rPathW); }
+    if (hasW) { tx.strokeStyle = ltStage ? `rgba(${tsS.curveInk},${0.92 * C.runnerBright})` : `rgba(250,251,255,${0.72 * C.runnerBright})`; tx.lineWidth = ltStage ? 1.25 : 0.9; tx.stroke(rPathW); }
     if (hasB) { tx.strokeStyle = ltStage ? `rgba(${tsS.curvePink},${0.96 * C.runnerBright})` : `rgba(240,166,198,${0.9 * C.runnerBright})`; tx.lineWidth = ltStage ? 1.55 : 1.3; tx.stroke(rPathB); }
     tx.restore();
     S.globalCompositeOperation = beamOp;
@@ -3492,11 +3492,11 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
     camT(S, DPR);
     if (C.ringShadow > 0) {
-      const sg = S.createRadialGradient(cx, cy, R - 85, cx, cy, R);
-      sg.addColorStop(0, 'rgba(18,24,32,0)');
+      const sg = S.createRadialGradient(cx, cy, R - (ltStage ? 85 : 110), cx, cy, R);
+      sg.addColorStop(0, ltStage ? 'rgba(18,24,32,0)' : 'rgba(4,5,6,0)');
       sg.addColorStop(1, ltStage ? `rgba(18,24,32,${0.055 * C.ringShadow})` : `rgba(4,5,6,${0.8 * C.ringShadow})`);
       S.globalCompositeOperation = 'source-over'; S.fillStyle = sg;
-      S.beginPath(); S.arc(cx, cy, R, 0, TAU); S.arc(cx, cy, R - 85, 0, TAU, true); S.fill('evenodd');
+      S.beginPath(); S.arc(cx, cy, R, 0, TAU); S.arc(cx, cy, R - (ltStage ? 85 : 110), 0, TAU, true); S.fill('evenodd');
     }
 
     // Comets
