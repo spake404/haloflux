@@ -2129,6 +2129,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
 <div id="toastWrap"></div>
 
+<script src="manual-camera.js"></script>
 <script>
 (() => {
   'use strict';
@@ -2485,13 +2486,18 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       { ...P(-0.12, RO + 40), z: 1.45, hold: 3.1, name: '外缘耀斑掠影 1.45× (半近景清晰)' }
     ];
     shotI = 0; shotT = 0; camPhase = 'hold';
-    Object.assign(cam, shots[0]);
+    if (!manualCam.isManualActive() || !cam.x) Object.assign(cam, shots[0]);
   }
 
-  function clampCam() {
+  const manualCam = window.__haloCam;
+  let returnMargin = 0;
+  function clampCam(manualActive = false) {
     const hw = W / (2 * cam.z), hh = H / (2 * cam.z);
-    cam.x = Math.max(hw, Math.min(W - hw, cam.x));
-    cam.y = Math.max(hh, Math.min(H - hh, cam.y));
+    // Fade overscan with the return shot so an off-center 1x view never snaps.
+    const margin = (manualActive ? 1 : returnMargin) / Math.max(1, cam.z);
+    const mx = W * 0.16 * margin, my = H * 0.11 * margin;
+    cam.x = Math.max(hw - mx, Math.min(W - hw + mx, cam.x));
+    cam.y = Math.max(hh - my, Math.min(H - hh + my, cam.y));
   }
 
   function jumpNextShot() {
@@ -2508,11 +2514,17 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     jumpNextShot();
   }
 
-  function updateCam(dt) {
+  function updateCam(dt, elapsed) {
     uiState.smX += (uiState.mouseX - uiState.smX) * (1 - Math.exp(-dt * 4.2));
     uiState.smY += (uiState.mouseY - uiState.smY) * (1 - Math.exp(-dt * 4.2));
     if (!C.camera || !shots.length) {
       cam.x = W / 2; cam.y = H / 2; cam.z = 1;
+      return;
+    }
+    const state = manualCam.step(dt, cam, elapsed);
+    if (state === 'manual') { clampCam(true); return; }
+    if (state === 'return_to_auto') {
+      camPhase = 'move'; shotT = 0; camFrom = { ...cam }; returnMargin = 1;
       return;
     }
     const cur = shots[shotI], nxt = shots[(shotI + 1) % shots.length];
@@ -2545,6 +2557,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       }
     } else {
       const dur = 2.15, e = easeIO(Math.min(1, shotT / dur));
+      if (returnMargin) returnMargin = 1 - e;
       const nz = zf(nxt.z);
       const lz = Math.log(Math.max(1, camFrom.z)) + (Math.log(Math.max(1, nz)) - Math.log(Math.max(1, camFrom.z))) * e;
       let z = Math.exp(lz);
@@ -3308,7 +3321,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     }
   }
 
-  function drawStage(dt) {
+  function drawStage(dt, elapsed) {
     // Smooth 600ms RGB tint lerp
     syncDesiredRgb();
     let dirtyGrad = false;
@@ -3333,7 +3346,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     if (beatT <= 0) { beatT += PATTERN[beatI++ % PATTERN.length] * 0.92 / effTempo; sinceBeat = 0; beatN++; onBeat(); }
     env = Math.exp(-sinceBeat * 4.5);
 
-    updateCam(dt);
+    updateCam(dt, elapsed);
     updateDynamicFocus(false);
 
     for (let i = pulses.length - 1; i >= 0; i--) { const p = pulses[i]; p.c += p.v * dt; p.life -= dt; if (p.life <= 0) pulses.splice(i, 1); }
@@ -4048,6 +4061,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     cy = H * 0.5;
     R = Math.max(H * 0.78, designWidth * 0.305);
     RO = R + Math.max(92 * stageScale, Math.min(242 * stageScale, H * 0.30, W * 0.132)) * C.ringWidth;
+    manualCam.setGeometry({ W, H, cx, cy, R, RO });
     RMAX = Math.hypot(W - cx, H / 2) + 60;
     thV = Math.asin(Math.min(1, (H / 2 + 60) / R));
     thS = Math.asin(Math.min(1, (H / 2 + 40) / RO));
@@ -4081,9 +4095,10 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
   let last = performance.now();
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
+    const elapsed = Math.max(0, (now - last) / 1000);
+    const dt = Math.min(0.05, elapsed); last = now; T += dt;
     if (ready && !document.hidden) {
-      drawStage(dt);
+      drawStage(dt, elapsed);
       drawAdv(dt);
       if ((panelTick++ % 3) === 0) { drawDiff(); drawVal(); drawIdx(); }
     }
@@ -4591,6 +4606,20 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       toast(uiState.ringTone === 'stone-light' ? '巨环表圈：站内同色系 · 云石柔白浅环' : '巨环表圈：银青雾灰浅环');
     });
   }
+
+  const mode = document.createElement('select');
+  mode.id = 'camMode';
+  mode.innerHTML = '<option value="hybrid">自动+手动</option><option value="auto_only">自动运镜</option><option value="manual">手动运镜（不会自动恢复）</option>';
+  const label = document.createElement('label');
+  label.className = 'crow';
+  label.append('运镜模式', mode);
+  colorPop.append(label);
+  const configureCamera = () => manualCam.configure({ mode: mode.value }, cam);
+  mode.onchange = configureCamera;
+  manualCam.bind(stage, cam, { touch: true, toggleMode() {
+    mode.selectedIndex = (mode.selectedIndex + 1) % mode.length;
+    configureCamera();
+  } });
 
   // Boot sequence
   syncDesiredRgb();
