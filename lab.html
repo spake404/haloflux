@@ -223,8 +223,8 @@ let webRot = 0, ringRot = 0, ringVel = 0, OSTEP = 0.0038;
 const GS = 4; // glow buffer downscale (softened via 2-stage low-res pyramid instead of full-res ctx.filter)
 const lineRenderer = window.__haloLines;
 let gpuLines = null, beamScale = 1;
-function compositeLines(ctx) {
-  gpuLines.flushTo(ctx, ctx.canvas.width, ctx.canvas.height, cam, DPR, W, H, cx, cy, RO);
+function compositeLines(ctx, tinted = false) {
+  gpuLines.flushTo(ctx, ctx.canvas.width, ctx.canvas.height, cam, DPR, W, H, cx, cy, RO, 1, false, false, tinted);
 }
 const FS = 0.5; let farC; // far-layer buffer (depth of field)
 const HAS_FILTER = 'filter' in S;
@@ -366,13 +366,15 @@ function packedLineColor(r, g, b) {
 }
 function buildPaletteFromRgb(rgb) {
   const WHT = [255, 255, 255], BLK = [0, 0, 0];
-  const core = mixRgb(rgb, WHT, 0.72);
-  const core2 = mixRgb(rgb, WHT, 0.56);
-  const mid = mixRgb(rgb, WHT, 0.28);
-  const mid2 = mixRgb(rgb, WHT, 0.16);
-  const out = rgb, rim = mixRgb(rgb, WHT, 0.58);
-  const deep = mixRgb(rgb, BLK, 0.22);
-  const fade = mixRgb(rgb, BLK, 0.36);
+  const chroma = (255 - Math.min(...rgb)) / 255;
+  const core = mixRgb(rgb, WHT, 0.30);
+  const core2 = mixRgb(rgb, WHT, 0.16);
+  const mid = mixRgb(rgb, WHT, 0.06);
+  const mid2 = rgb;
+  const out = mixRgb(rgb, BLK, 0.08), rim = mixRgb(rgb, WHT, 0.58);
+  const deep = mixRgb(rgb, BLK, 0.28);
+  const fade = mixRgb(rgb, BLK, 0.45);
+  const dashRgb = mixRgb(rgb, WHT, 0.24);
   const c = (arr, a) => `rgba(${arr[0]},${arr[1]},${arr[2]},${a})`;
   const csv = arr => `${arr[0]},${arr[1]},${arr[2]}`;
   return {
@@ -382,6 +384,15 @@ function buildPaletteFromRgb(rgb) {
     h0: [[0, c(mid, 0.94)], [0.25, c(out, 0.7)], [0.7, c(deep, 0.26)], [1, c(fade, 0)]],
     h1: [[0, c(core, 1)], [0.2, c(mid, 0.68)], [0.65, c(out, 0.24)], [1, c(deep, 0)]],
     h2: [[0, c(core2, 0.9)], [0.25, c(mid2, 0.62)], [0.7, c(deep, 0.22)], [1, c(fade, 0)]],
+    f0: [[0, c(mixRgb(rgb, WHT, 0.14), 0.95)], [0.32, c(rgb, 0.85)], [1, c(deep, 0.42)]],
+    f1: [[0, c(rgb, 0.92)], [0.35, c(mixRgb(rgb, BLK, 0.14), 0.80)], [1, c(fade, 0.36)]],
+    chroma,
+    burstAlphaScale: 1 - 0.45 * chroma,
+    dashRgb,
+    dashStyle: packedLineColor(...dashRgb),
+    dashCss: `rgb(${csv(dashRgb)})`,
+    tipCss: `rgb(${csv(core)})`,
+    lane: csv(core2),
     atmos0: csv(mid2),
     atmos1: csv(deep),
     comet: csv(mixRgb(rgb, WHT, 0.42)),
@@ -797,7 +808,7 @@ function buildOuter() {
   ];
   wedges = strandLayers[2].wedges.concat(strandLayers[4].wedges);
   hazes = []; flares = [];
-  buildOuterGradients();
+  buildOuterGradients(true); // resizeStage already rebuilt the lanes
   for (let i = 0; i < 14; i++) spawnHaze(true);
   initFlyers();
 }
@@ -809,15 +820,19 @@ const defaultGradients = {
   h1: [[0, 'rgba(250,250,255,1)'], [0.2, 'rgba(225,225,240,.65)'], [0.65, 'rgba(200,200,225,.2)'], [1, 'rgba(180,180,210,0)']],
   h2: [[0, 'rgba(200,230,228,.9)'], [0.25, 'rgba(170,205,210,.6)'], [0.7, 'rgba(140,170,185,.2)'], [1, 'rgba(120,150,170,0)']],
 };
-function buildOuterGradients() {
+defaultGradients.f0 = defaultGradients.s0;
+defaultGradients.f1 = defaultGradients.s1;
+const gradientKeys = ['s0', 's1', 's2', 'h0', 'h1', 'h2', 'f0', 'f1'];
+function buildOuterGradients(lanesReady = false) {
+  const prevKey = halo.paletteKey;
   const pal = activeHaloPalette();
   halo.paletteKey = pal ? pal._key : 'default';
-  const { s0, s1, s2, h0, h1, h2 } = pal || defaultGradients;
-  const rows = [s0, s1, s2, h0, h1, h2];
+  if (!lanesReady && prevKey !== halo.paletteKey && W > 0 && H > 0) buildLanes();
+  const rows = gradientKeys.map(key => (pal || defaultGradients)[key]);
   rows.forEach((stops, row) => {
-    const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, row < 3 ? RMAX * 0.95 : RMAX);
+    const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, row < 3 || row >= 6 ? RMAX * 0.95 : RMAX);
     for (const [offset, color] of stops) g.addColorStop(offset, color);
-    GR[(row < 3 ? 's' : 'h') + row % 3] = g;
+    GR[gradientKeys[row]] = g;
   });
   lineRenderer?.setGradients(rows);
 }
@@ -833,13 +848,15 @@ function spawnFlare(a) {
   flares.push({ a: a == null ? rr(-thS, thS) * 0.95 - ringRot : a, w: rr(0.006, 0.04), len: rr(18, 110), age: 0, life: rr(0.2, 0.55), alpha: rr(0.6, 1) });
 }
 function buildLanes() {
+  const pal = activeHaloPalette();
+  const laneCol = pal ? pal.lane : '210,205,235';
   lanePad = Math.ceil(Math.max(W, H) * 0.18);
   laneC = mkd(W + lanePad * 2, H + lanePad * 2, Math.max(0.5, DPR * 0.5));
   const x = laneC.x;
   x.translate(lanePad, lanePad);
   for (let i = 0; i < 700; i++) {
     const a = rr(-thS, thS);
-    x.strokeStyle = `rgba(210,205,235,${rr(0.01, 0.035)})`; x.lineWidth = rr(0.5, 1);
+    x.strokeStyle = `rgba(${laneCol},${pal ? rr(0.012, 0.042) : rr(0.01, 0.035)})`; x.lineWidth = rr(0.5, 1);
     const r0 = RO + 4, r1 = rr(RO + 60, RMAX * 0.8);
     x.beginPath(); x.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); x.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); x.stroke();
   }
@@ -904,12 +921,12 @@ function addBeam(bin, x, y, x1, y1, alpha, width) {
   bin.alpha += alpha;
   bin.coverage += alpha * width;
 }
-function flushBeams() {
+function flushBeams(group = 's') {
   if (gpuLines) return;
   for (let i = 0; i < beamBins.length; i++) {
     const bin = beamBins[i], xy = bin.xy;
     if (!xy.length) continue;
-    S.strokeStyle = GR['s' + (i % 3)];
+    S.strokeStyle = GR[group + (i % 3)];
     S.globalAlpha = Math.min(1, bin.alpha * 4 / xy.length);
     S.lineWidth = bin.coverage / bin.alpha;
     S.beginPath();
@@ -1030,6 +1047,8 @@ function onBeatFlyers() {
 }
 const FLY_A = [0.16, 0.36, 0.7];
 function drawFlyers(bursts) {
+  const pal = activeHaloPalette();
+  const alphaScale = bursts && pal ? pal.burstAlphaScale : 1;
   const bright = bursts ? C.burstBright : C.flyerBright;
   for (const f of flyers) {
     if (f.burst !== bursts) continue;
@@ -1038,17 +1057,17 @@ function drawFlyers(bursts) {
     const r0 = Math.max(RO + 3, f.r - f.len), r1 = f.r;
     if (r1 <= r0) continue;
     const ca = Math.cos(a), sa = Math.sin(a), thick = f.lw > 1.15;
-    const alpha = Math.min(1, FLY_A[f.lv] * bright);
+    const alpha = Math.min(1, FLY_A[f.lv] * bright) * alphaScale;
     if (gpuLines) {
       gpuLines.add(cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1,
-        (thick ? 1.5 : 0.8) * C.flyerWidth, alpha * beamScale, f.tint, RMAX * 0.95);
+        (thick ? 1.5 : 0.8) * C.flyerWidth, alpha * beamScale, 6 + f.tint, RMAX * 0.95);
       continue;
     }
     const level = (thick ? 2 : 1) * alpha;
     const bin = beamBins[(level < 0.65 ? 0 : level < 1.4 ? 3 : 6) + f.tint];
     addBeam(bin, cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1, alpha, (thick ? 1.5 : 0.8) * C.flyerWidth);
   }
-  flushBeams();
+  flushBeams('f');
   S.globalAlpha = 1;
 }
 function drawOuterFar() {
@@ -1069,12 +1088,13 @@ function drawOuterFar() {
 function drawOuterNear() {
   const r0 = RO + 3;
   const col = { dash: [], tip: [] };
-  const white = packedLineColor(255, 255, 255);
+  const pal = activeHaloPalette();
+  const dashStyle = pal ? pal.dashStyle : packedLineColor(255, 255, 255);
   drawStrands(strandLayers[2], col);
   drawStrands(strandLayers[4], col);   // wave / rebound layer
   drawStrands(strandLayers[3], null);   // near thick strokes
   flushBeams();
-  S.strokeStyle = '#fff'; S.lineWidth = 1.05;
+  S.strokeStyle = pal ? pal.dashCss : '#fff'; S.lineWidth = 1.05;
   for (const lv of [0.35, 0.65, 1]) {
     const dashAlpha = Math.min(1, lv * C.dashBright);
     if (!gpuLines) { S.globalAlpha = dashAlpha; S.beginPath(); }
@@ -1083,12 +1103,12 @@ function drawOuterNear() {
       const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
       const x = cx + dp[i] * (r0 + dp[i + 2]), y = cy + dp[i + 1] * (r0 + dp[i + 2]);
       const x1 = cx + dp[i] * (r0 + dp[i + 3]), y1 = cy + dp[i + 1] * (r0 + dp[i + 3]);
-      if (gpuLines) gpuLines.add(x, y, x1, y1, 1.05, dashAlpha, white, 0);
+      if (gpuLines) gpuLines.add(x, y, x1, y1, 1.05, dashAlpha, dashStyle, 0);
       else { S.moveTo(x, y); S.lineTo(x1, y1); }
     }
     if (!gpuLines) S.stroke();
   }
-  S.fillStyle = '#fff';
+  S.fillStyle = pal ? pal.tipCss : '#fff';
   for (let i = 0; i < col.tip.length; i += 4) {
     S.globalAlpha = Math.min(1, col.tip[i + 3] * 1.2);
     const r = r0 + col.tip[i + 2];
@@ -1510,7 +1530,7 @@ function drawRing(dt) {
   });
   if (gpuLines) {
     // The rulers sit outside the card band, so they share the tick pass.
-    const rulerStyle = packedLineColor(230, 233, 240);
+    const rulerStyle = pal ? pal.rimStyle : packedLineColor(230, 233, 240);
     const ruler = (ca, sa, start, end) => {
       gpuLines.add(cx + ca * start * breath, cy + sa * start * breath,
         cx + ca * end * breath, cy + sa * end * breath, 0.6 * breath, 0.5, rulerStyle, 0);
@@ -1563,7 +1583,7 @@ function drawRing(dt) {
       const m = ((n % 20) + 20) % 20, L = m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5;
       S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
     });
-    S.strokeStyle = 'rgba(230,233,240,.5)'; S.lineWidth = 0.6; S.stroke();
+    S.strokeStyle = pal ? `rgba(${pal.rim},.5)` : 'rgba(230,233,240,.5)'; S.lineWidth = 0.6; S.stroke();
   }
   S.restore();
 }
@@ -1677,6 +1697,7 @@ function drawStage(dt, elapsed) {
   S.globalCompositeOperation = 'lighter';
   S.drawImage(laneC, -lanePad, -lanePad, W + lanePad * 2, H + lanePad * 2);
   gpuLines = lineRenderer?.supported ? lineRenderer : null;
+  const tinted = activeHaloPalette()?.chroma > 0;
   if (C.depthDim > 0.01) {
     const blur = HAS_FILTER && C.depthBlur > 0.01;
     if (gpuLines && !blur) {
@@ -1689,9 +1710,9 @@ function drawStage(dt, elapsed) {
       F.setTransform(1, 0, 0, 1, 0, 0); F.clearRect(0, 0, farC.width, farC.height);
       if (gpuLines) {
         drawOuterFar();
-        compositeLines(F);
+        compositeLines(F, tinted);
       } else {
-        camT(F, FS); F.globalCompositeOperation = 'lighter';
+        camT(F, FS); F.globalCompositeOperation = tinted ? 'source-over' : 'lighter';
         S = F; drawOuterFar(); S = S_MAIN;
       }
       S.save(); S.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1710,8 +1731,10 @@ function drawStage(dt, elapsed) {
     ag.addColorStop(0, `rgba(${a0},${Math.min(1, 0.07 * C.atmos * atmBrt)})`); ag.addColorStop(0.4, `rgba(${a1},${Math.min(1, 0.028 * C.atmos * atmBrt)})`); ag.addColorStop(1, 'rgba(0,0,0,0)');
     S.globalAlpha = 1; S.fillStyle = ag; S.beginPath(); S.arc(cx, cy, RMAX, 0, TAU); S.arc(cx, cy, RO, 0, TAU, true); S.fill('evenodd');
   }
+  if (!gpuLines && tinted) S.globalCompositeOperation = 'source-over';
   drawOuterNear();
-  if (gpuLines) compositeLines(S_MAIN);
+  if (gpuLines) compositeLines(S_MAIN, tinted);
+  else if (tinted) S.globalCompositeOperation = 'lighter';
 
   drawRing(dt);
 

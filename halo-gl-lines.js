@@ -89,8 +89,6 @@
       brush.fillStyle = gradient;
       brush.fillRect(0, row, 64, 1);
     });
-    brush.fillStyle = '#fff';
-    brush.fillRect(0, 6, 64, 1);
     if (ready) uploadRamp();
   }
   function resize(w, h) {
@@ -156,7 +154,7 @@
     buf = bigger;
     gl.bufferData(gl.ARRAY_BUFFER, buf.byteLength, gl.STREAM_DRAW);
   }
-  function flushTo(ctx, destW, destH, cam, dpr, w, h, cx, cy, ro, compositeAlpha = 1, rotate = false, worldBuffer = false) {
+  function flushTo(ctx, destW, destH, cam, dpr, w, h, cx, cy, ro, compositeAlpha = 1, rotate = false, worldBuffer = false, tinted = false) {
     if (!count) return;
     const n = count;
     count = 0;
@@ -170,7 +168,10 @@
     gl.uniform2f(uCenter, cx, cy);
     gl.uniform1f(uRO, ro);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, buf, 0, n * 8);
+    // Bound overlapping colored rays by their hue before adding the layer to the scene.
+    if (tinted) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+    if (tinted) gl.blendFunc(gl.ONE, gl.ONE);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
