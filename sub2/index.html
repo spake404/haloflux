@@ -2413,6 +2413,21 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
         rim: csv(halo.modelColor ? inkCore2 : parseHexRgb(getTS().inkMain))
       };
     }
+    if (!halo.modelColor) {
+      const core = mixRgb(rgb, WHT, 0.72), core2 = mixRgb(rgb, WHT, 0.56);
+      const mid = mixRgb(rgb, WHT, 0.28), mid2 = mixRgb(rgb, WHT, 0.16);
+      const deep = mixRgb(rgb, [0, 0, 0], 0.22);
+      return {
+        chroma: 0, burstAlphaScale: 1, dashRgb: [255, 255, 255],
+        s0: [[0, c(core, 1)], [0.35, c(mid, 0.88)], [1, c(rgb, 0.34)]],
+        s1: [[0, c(core2, 1)], [0.30, c(mid2, 0.84)], [1, c(deep, 0.32)]],
+        s2: [[0, c(core, 1)], [0.30, c(mid, 0.80)], [1, c(rgb, 0.30)]],
+        atmos0: csv(mid2),
+        atmos1: csv(deep),
+        comet: csv(mixRgb(rgb, WHT, 0.42)),
+        rim: csv(mixRgb(rgb, WHT, 0.58))
+      };
+    }
     const core = mixRgb(rgb, WHT, 0.30);
     const core2 = mixRgb(rgb, WHT, 0.16);
     const mid = mixRgb(rgb, WHT, 0.06);
@@ -2451,7 +2466,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       return g;
     };
     for (const key of ['s0','s1','s2','h0','h1','h2','f0','f1']) {
-      const stops = curPal[key] || curPal['s' + key[1]];
+      const stops = (halo.modelColor && curPal[key]) || curPal['s' + key[1]];
       GR[key] = mkG(stops, RMAX * 0.95);
     }
   }
