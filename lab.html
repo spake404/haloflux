@@ -230,7 +230,6 @@ const easeO = t => 1 - Math.pow(1 - t, 3);
 const PARAMS = [
   ['tempo', '整体节拍速度', 0.4, 2.5, 0.05, '全局'],
   ['camZoom', '运镜幅度', 0, 2, 0.05, '全局'],
-  ['camManualZoom', '手动缩放倍率', 1, 3, 0.05, '全局'],
   ['camPan', '手动平移幅度', 0.2, 2, 0.05, '全局'],
   ['camSmooth', '手动跟手平滑度', 0.2, 1, 0.05, '全局'],
   ['glow', '柔光层强度', 0, 1.5, 0.05, '全局'],
@@ -292,7 +291,7 @@ const PARAMS = [
 ];
 const BASE = {
   audioReact: 1, audioSens: 1, audioSpectrum: 1, audioStyle: 'balanced',
-  tempo: 1, camera: 1, camZoom: 1, camMode: 'hybrid', camManualZoom: 1.2, camPan: 1, camSmooth: 0.55, glow: 1, scan: 0,
+  tempo: 1, camera: 1, camZoom: 1, camMode: 'hybrid', camPan: 1, camSmooth: 0.55, glow: 1, scan: 0,
   ringSpeed: 1, ringPause: 1, ringWidth: 1, rimBright: 1, rimWidth: 1, dataFlicker: 1,
   webBright: 1, webPulseBase: 0.15, webPulseAmp: 0.85, webSpin: 1,
   runnerCount: 336, runnerBright: 1, runnerWidth: 1, runnerSpeed: 1, runnerVariety: 1,
@@ -535,8 +534,7 @@ const cam = { x: 0, y: 0, z: 1 };
 const manualCam = window.__haloCam;
 function configureCamera() {
   manualCam.configure({
-    enabled: C.camera, mode: C.camMode, pan: C.camPan, smooth: C.camSmooth,
-    manualZoom: C.camMode === 'manual' ? C.camManualZoom : undefined
+    enabled: C.camera, mode: C.camMode, pan: C.camPan, smooth: C.camSmooth
   }, cam);
 }
 configureCamera();
@@ -1970,7 +1968,7 @@ function applyRebuilds() {
 }
 function setParam(k, v, silent) {
   C[k] = k === 'camMode' ? manualCam.normalizeMode(v) : v;
-  if (k === 'camera' || k === 'camMode' || k === 'camManualZoom' || k === 'camPan' || k === 'camSmooth') configureCamera();
+  if (k === 'camera' || k === 'camMode' || k === 'camPan' || k === 'camSmooth') configureCamera();
   if (k.startsWith('audio')) window.__haloAudio.configure({
     enabled: C.audioReact, sensitivity: C.audioSens, spectrum: C.audioSpectrum, style: C.audioStyle
   });
@@ -2092,6 +2090,7 @@ modeSelect.onchange = () => {
 };
 panel.querySelector('#camReset').onclick = () => manualCam.reset(cam);
 manualCam.bind(stage, cam, {
+  touch: true,
   toggleMode() {
     setParam('camMode', { hybrid: 'auto_only', auto_only: 'manual', manual: 'hybrid' }[C.camMode]);
     syncPanel();
@@ -2103,7 +2102,6 @@ function syncPanel() {
   panel.querySelectorAll('.row').forEach(r => {
     const k = r.dataset.k, v = C[k];
     if (k === 'camZoom') r.style.display = C.camMode === 'manual' ? 'none' : '';
-    if (k === 'camManualZoom') r.style.display = C.camMode === 'manual' ? '' : 'none';
     if (k === 'camPan' || k === 'camSmooth') r.style.display = C.camMode === 'auto_only' ? 'none' : '';
     r.children[1].value = v; r.children[2].value = v;
     r.classList.toggle('chg', Math.abs(v - PRESETS[curPreset][k]) > 1e-9);
