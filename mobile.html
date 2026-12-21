@@ -352,7 +352,6 @@ const DEFAULT_MODEL_RGB = {
   gpt: [255, 255, 255],
   gemini: [66, 133, 244],
   claude: [217, 119, 87],
-  deepseek: [77, 107, 254],
   grok: [184, 192, 204]
 };
 function parseHaloColor(val, fallback) {
@@ -387,15 +386,13 @@ function mixRgb(a, b, t) {
 }
 function buildPaletteFromRgb(rgb) {
   const WHT = [255, 255, 255], BLK = [0, 0, 0];
-  const chroma = (255 - Math.min(...rgb)) / 255;
-  const core = mixRgb(rgb, WHT, 0.30);
-  const core2 = mixRgb(rgb, WHT, 0.16);
-  const mid = mixRgb(rgb, WHT, 0.06);
-  const mid2 = rgb;
-  const out = mixRgb(rgb, BLK, 0.08), rim = mixRgb(rgb, WHT, 0.58);
-  const deep = mixRgb(rgb, BLK, 0.28);
-  const fade = mixRgb(rgb, BLK, 0.45);
-  const dashRgb = mixRgb(rgb, WHT, 0.24);
+  const core = mixRgb(rgb, WHT, 0.72);
+  const core2 = mixRgb(rgb, WHT, 0.56);
+  const mid = mixRgb(rgb, WHT, 0.28);
+  const mid2 = mixRgb(rgb, WHT, 0.16);
+  const out = rgb;
+  const deep = mixRgb(rgb, BLK, 0.22);
+  const fade = mixRgb(rgb, BLK, 0.36);
   const c = (arr, a) => `rgba(${arr[0]},${arr[1]},${arr[2]},${a})`;
   const csv = arr => `${arr[0]},${arr[1]},${arr[2]}`;
   return {
@@ -405,17 +402,10 @@ function buildPaletteFromRgb(rgb) {
     h0: [[0, c(mid, 0.94)], [0.25, c(out, 0.7)], [0.7, c(deep, 0.26)], [1, c(fade, 0)]],
     h1: [[0, c(core, 1)], [0.2, c(mid, 0.68)], [0.65, c(out, 0.24)], [1, c(deep, 0)]],
     h2: [[0, c(core2, 0.9)], [0.25, c(mid2, 0.62)], [0.7, c(deep, 0.22)], [1, c(fade, 0)]],
-    f0: [[0, c(mixRgb(rgb, WHT, 0.14), 0.95)], [0.32, c(rgb, 0.85)], [1, c(deep, 0.42)]],
-    f1: [[0, c(rgb, 0.92)], [0.35, c(mixRgb(rgb, BLK, 0.14), 0.80)], [1, c(fade, 0.36)]],
-    chroma,
-    burstAlphaScale: 1 - 0.45 * chroma,
-    dashCss: `rgb(${csv(dashRgb)})`,
-    tipCss: `rgb(${csv(core)})`,
-    lane: csv(core2),
     atmos0: csv(mid2),
     atmos1: csv(deep),
     comet: csv(mixRgb(rgb, WHT, 0.42)),
-    rim: csv(rim)
+    rim: csv(mixRgb(rgb, WHT, 0.58))
   };
 }
 const halo = {
@@ -824,32 +814,31 @@ function buildOuter() {
   ];
   wedges = strandLayers[2].wedges.concat(strandLayers[4].wedges);
   hazes = []; flares = [];
-  buildOuterGradients(true); // resizeStage already rebuilt the lanes
+  buildOuterGradients();
   for (let i = 0; i < 14; i++) spawnHaze(true);
   initFlyers();
 }
-const defaultGradients = {
-  s0: [[0, 'rgba(248,248,255,1)'], [0.35, 'rgba(228,226,242,.8)'], [1, 'rgba(190,190,214,.3)']],
-  s1: [[0, 'rgba(240,236,255,1)'], [0.3, 'rgba(196,182,244,.82)'], [1, 'rgba(160,140,228,.3)']],
-  s2: [[0, 'rgba(225,245,242,1)'], [0.3, 'rgba(176,214,210,.8)'], [1, 'rgba(140,180,186,.3)']],
-  h0: [[0, 'rgba(205,190,255,.95)'], [0.25, 'rgba(180,165,240,.7)'], [0.7, 'rgba(150,135,215,.25)'], [1, 'rgba(120,110,190,0)']],
-  h1: [[0, 'rgba(250,250,255,1)'], [0.2, 'rgba(225,225,240,.65)'], [0.65, 'rgba(200,200,225,.2)'], [1, 'rgba(180,180,210,0)']],
-  h2: [[0, 'rgba(200,230,228,.9)'], [0.25, 'rgba(170,205,210,.6)'], [0.7, 'rgba(140,170,185,.2)'], [1, 'rgba(120,150,170,0)']],
-};
-defaultGradients.f0 = defaultGradients.s0;
-defaultGradients.f1 = defaultGradients.s1;
-const gradientKeys = ['s0', 's1', 's2', 'h0', 'h1', 'h2', 'f0', 'f1'];
-function buildOuterGradients(lanesReady = false) {
-  const prevKey = halo.paletteKey;
+function buildOuterGradients() {
+  GR = {};
+  const mkG = (stops, r1) => { const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, r1); stops.forEach(s => g.addColorStop(s[0], s[1])); return g; };
   const pal = activeHaloPalette();
   halo.paletteKey = pal ? pal._key : 'default';
-  if (!lanesReady && prevKey !== halo.paletteKey && W > 0 && H > 0) buildLanes();
-  const rows = gradientKeys.map(key => (pal || defaultGradients)[key]);
-  rows.forEach((stops, row) => {
-    const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, row < 3 || row >= 6 ? RMAX * 0.95 : RMAX);
-    for (const [offset, color] of stops) g.addColorStop(offset, color);
-    GR[gradientKeys[row]] = g;
-  });
+  if (pal) {
+    GR.s0 = mkG(pal.s0, RMAX * 0.95);
+    GR.s1 = mkG(pal.s1, RMAX * 0.95);
+    GR.s2 = mkG(pal.s2, RMAX * 0.95);
+    GR.h0 = mkG(pal.h0, RMAX);
+    GR.h1 = mkG(pal.h1, RMAX);
+    GR.h2 = mkG(pal.h2, RMAX);
+    return;
+  }
+  GR.s0 = mkG([[0, 'rgba(248,248,255,1)'], [0.35, 'rgba(228,226,242,.8)'], [1, 'rgba(190,190,214,.3)']], RMAX * 0.95);
+  GR.s2 = mkG([[0, 'rgba(225,245,242,1)'], [0.3, 'rgba(176,214,210,.8)'], [1, 'rgba(140,180,186,.3)']], RMAX * 0.95);
+  GR.s1 = mkG([[0, 'rgba(240,236,255,1)'], [0.3, 'rgba(196,182,244,.82)'], [1, 'rgba(160,140,228,.3)']], RMAX * 0.95);
+  // haze tints: lavender / pale white / grey-teal
+  GR.h0 = mkG([[0, 'rgba(205,190,255,.95)'], [0.25, 'rgba(180,165,240,.7)'], [0.7, 'rgba(150,135,215,.25)'], [1, 'rgba(120,110,190,0)']], RMAX);
+  GR.h1 = mkG([[0, 'rgba(250,250,255,1)'], [0.2, 'rgba(225,225,240,.65)'], [0.65, 'rgba(200,200,225,.2)'], [1, 'rgba(180,180,210,0)']], RMAX);
+  GR.h2 = mkG([[0, 'rgba(200,230,228,.9)'], [0.25, 'rgba(170,205,210,.6)'], [0.7, 'rgba(140,170,185,.2)'], [1, 'rgba(120,150,170,0)']], RMAX);
 }
 function spawnHaze(init) {
   const k = rnd();
@@ -863,15 +852,13 @@ function spawnFlare(a) {
   flares.push({ a: a == null ? rr(-thS, thS) * 0.95 - ringRot : a, w: rr(0.006, 0.04), len: rr(18, 110), age: 0, life: rr(0.2, 0.55), alpha: rr(0.6, 1) });
 }
 function buildLanes() {
-  const pal = activeHaloPalette();
-  const laneCol = pal ? pal.lane : '210,205,235';
   lanePad = Math.ceil(Math.max(W, H) * 0.18);
   laneC = mkd(W + lanePad * 2, H + lanePad * 2, DPR);
   const x = laneC.x;
   x.translate(lanePad, lanePad);
   for (let i = 0; i < 700; i++) {
     const a = rr(-thS, thS);
-    x.strokeStyle = `rgba(${laneCol},${pal ? rr(0.012, 0.042) : rr(0.01, 0.035)})`; x.lineWidth = rr(0.5, 1);
+    x.strokeStyle = `rgba(210,205,235,${rr(0.01, 0.035)})`; x.lineWidth = rr(0.5, 1);
     const r0 = RO + 4, r1 = rr(RO + 60, RMAX * 0.8);
     x.beginPath(); x.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); x.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); x.stroke();
   }
@@ -1015,8 +1002,6 @@ function onBeatFlyers() {
 }
 const FLY_A = [0.16, 0.36, 0.7];
 function drawFlyers(bursts) {
-  const pal = activeHaloPalette();
-  const alphaScale = bursts && pal ? pal.burstAlphaScale : 1;
   const buckets = {};
   for (const f of flyers) {
     if (f.burst !== bursts) continue;
@@ -1027,7 +1012,7 @@ function drawFlyers(bursts) {
   }
   for (const key in buckets) {
     const arr = buckets[key], f0 = arr[0];
-    S.strokeStyle = f0.tint ? GR.f1 : GR.f0; S.globalAlpha = Math.min(1, FLY_A[f0.lv] * (f0.burst ? C.burstBright : C.flyerBright)) * alphaScale; S.lineWidth = ((key % 1000) >= 100 ? 1.5 : 0.8) * C.flyerWidth;
+    S.strokeStyle = f0.tint ? GR.s1 : GR.s0; S.globalAlpha = Math.min(1, FLY_A[f0.lv] * (f0.burst ? C.burstBright : C.flyerBright)); S.lineWidth = ((key % 1000) >= 100 ? 1.5 : 0.8) * C.flyerWidth;
     S.beginPath();
     for (let i = 0; i < arr.length; i += 2) {
       const f = arr[i], a = arr[i + 1], r0 = Math.max(RO + 3, f.r - f.len), r1 = f.r;
@@ -1047,7 +1032,7 @@ function drawOuterFar() {
     if (h.seed === undefined) h.seed = rnd() * 1000;
     const L = h.cur * span;
     radialLines(h.a + ringRot - h.w / 2, h.a + ringRot + h.w / 2, OSTEP * 0.55, r0, L, h.seed, 0.45);
-    S.strokeStyle = GR['h' + h.tint];
+    S.strokeStyle = GR['s' + (h.tint === 1 ? 0 : h.tint === 2 ? 2 : 1)];
     S.globalAlpha = Math.min(1, h.alpha * e * 0.05 * C.hazeBright); S.lineWidth = 2.2; S.stroke();
     S.globalAlpha = Math.min(1, h.alpha * e * 0.6 * C.hazeBright); S.lineWidth = 0.55; S.stroke();
   }
@@ -1057,13 +1042,12 @@ function drawOuterFar() {
   S.globalAlpha = 1;
 }
 function drawOuterNear() {
-  const pal = activeHaloPalette();
   const r0 = RO + 3;
   const col = { dash: [], tip: [] };
   drawStrands(strandLayers[2], col);
   drawStrands(strandLayers[4], col);   // wave / rebound layer
   drawStrands(strandLayers[3], null);   // near thick strokes
-  S.strokeStyle = pal ? pal.dashCss : '#fff'; S.lineWidth = 1.05;
+  S.strokeStyle = '#fff'; S.lineWidth = 1.05;
   for (const lv of [0.35, 0.65, 1]) {
     S.globalAlpha = Math.min(1, lv * C.dashBright); S.beginPath();
     const dp = col.dash;
@@ -1073,14 +1057,14 @@ function drawOuterNear() {
     }
     S.stroke();
   }
-  S.fillStyle = pal ? pal.tipCss : '#fff';
+  S.fillStyle = '#fff';
   for (let i = 0; i < col.tip.length; i += 4) {
     S.globalAlpha = Math.min(1, col.tip[i + 3] * 1.2);
     const r = r0 + col.tip[i + 2];
     S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6);
   }
   drawFlyers(true);                     // burst packets are in the foreground
-  S.strokeStyle = GR.f0;
+  S.strokeStyle = GR.s0;
   for (const f of flares) {
     if (f.seed === undefined) f.seed = rnd() * 1000;
     const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
@@ -1518,8 +1502,7 @@ function drawRing(dt) {
     const m = ((n % 20) + 20) % 20, L = m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5;
     S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
   });
-  const rulerCol = pal ? pal.rim : '230,233,240';
-  S.strokeStyle = `rgba(${rulerCol}, 0.5)`; S.lineWidth = 0.6; S.stroke();
+  S.strokeStyle = 'rgba(230,233,240,.5)'; S.lineWidth = 0.6; S.stroke();
   S.restore();
 }
 
@@ -1629,14 +1612,13 @@ function drawStage(dt, elapsed) {
   S.restore();
 
   // outer wedges
-  const tinted = activeHaloPalette()?.chroma > 0;
   S.globalCompositeOperation = 'lighter';
   S.drawImage(laneC, -lanePad, -lanePad, W + lanePad * 2, H + lanePad * 2);
   // far outer layers → half-res buffer (skip completely when depthDim is 0)
   if (C.depthDim > 0.01) {
     const F = farC.x;
     F.setTransform(1, 0, 0, 1, 0, 0); F.globalAlpha = 1; F.globalCompositeOperation = 'source-over'; F.clearRect(0, 0, farC.width, farC.height);
-    camT(F, FS); F.globalCompositeOperation = tinted ? 'source-over' : 'lighter';
+    camT(F, FS); F.globalCompositeOperation = 'lighter';
     S = F; drawOuterFar(); S = S_MAIN;
     S.save(); setXf(S, DPR, 1, 0, 0); S.globalCompositeOperation = 'lighter';
     S.globalAlpha = Math.min(1, C.depthDim); S.drawImage(farC, 0, 0, W, H);
@@ -1652,9 +1634,7 @@ function drawStage(dt, elapsed) {
     ag.addColorStop(0, `rgba(${a0},${Math.min(1, 0.07 * C.atmos * atmBrt)})`); ag.addColorStop(0.4, `rgba(${a1},${Math.min(1, 0.028 * C.atmos * atmBrt)})`); ag.addColorStop(1, 'rgba(0,0,0,0)');
     S.globalAlpha = 1; S.fillStyle = ag; S.beginPath(); S.arc(cx, cy, RMAX, 0, TAU); S.arc(cx, cy, RO, 0, TAU, true); S.fill('evenodd');
   }
-  if (tinted) S.globalCompositeOperation = 'source-over';
   drawOuterNear();
-  if (tinted) S.globalCompositeOperation = 'lighter';
 
   drawRing(dt);
 
@@ -1696,19 +1676,14 @@ new ResizeObserver(() => {
   calloutWidth = chkEl.offsetWidth;
   calloutHeight = chkEl.offsetHeight;
 }).observe(chkEl);
-let lastBx, lastBy;
 function drawCallout() {
-  if ((chkEl.style.display === 'none') !== ROT) chkEl.style.display = ROT ? 'none' : '';
+  chkEl.style.display = ROT ? 'none' : '';
   if (ROT) return;
   const a = -thS * 0.32;
   const anchor = toScreen(cx + Math.cos(a) * (RO + 30), cy + Math.sin(a) * (RO + 30));
   const box = toScreen(cx + Math.cos(a) * (RO + 30) + 120, cy + Math.sin(a) * (RO + 30) - 40);
   const bx = Math.min(W - calloutWidth - 12, Math.max(8, box.x)), by = Math.min(H - calloutHeight - 12, Math.max(40, box.y));
-  const px = Math.round(bx * 10) / 10, py = Math.round(by * 10) / 10;
-  if (px !== lastBx || py !== lastBy) {
-    chkEl.style.transform = `translate(${px}px,${py}px)`;
-    lastBx = px; lastBy = py;
-  }
+  chkEl.style.transform = `translate(${bx}px,${by}px)`;
   S.strokeStyle = 'rgba(230,233,238,.55)'; S.lineWidth = 0.8;
   S.beginPath(); S.moveTo(anchor.x, anchor.y); S.lineTo(bx, by + 12); S.stroke();
   S.fillStyle = '#fff'; S.fillRect(anchor.x - 1.5, anchor.y - 1.5, 3, 3);
@@ -1832,13 +1807,11 @@ const cAdv = document.getElementById('cAdv'), cDiff = document.getElementById('c
 let advP = [];
 function resizePanels() {
   [cAdv, cDiff, cVal, cIdx].forEach(fit);
-  cDiff.diffKey = cIdx.idxKey = null;
   advP = Array.from({ length: 320 }, () => ({ x: rnd() * cAdv.w, y: rnd() * cAdv.h, l: rnd() * 3 }));
   valBuf = [[], [], []];
 }
 let T = 0;
 const flow = (x, y) => Math.sin(x * 0.035 + T * 0.6) * Math.cos(y * 0.05 - T * 0.4) * Math.PI + Math.sin((x + y) * 0.01 + T * 0.2);
-let advGrid;
 function drawAdv(dt) {
   if (window.__magpieActive && typeof window.__drawMagpieAdv === 'function') {
     window.__drawMagpieAdv(cAdv, dt, T);
@@ -1846,14 +1819,8 @@ function drawAdv(dt) {
   }
   const x = cAdv.x, w = cAdv.w, h = cAdv.h;
   x.fillStyle = 'rgba(14,15,18,0.22)'; x.fillRect(0, 0, w, h);
-  if (!advGrid || advGrid.width !== Math.ceil(w) || advGrid.height !== Math.ceil(h)) {
-    advGrid = document.createElement('canvas');
-    advGrid.width = Math.ceil(w); advGrid.height = Math.ceil(h);
-    const grid = advGrid.getContext('2d');
-    grid.fillStyle = 'rgba(120,125,135,.25)';
-    for (let i = 6; i < w; i += 12) for (let j = 6; j < h; j += 12) grid.fillRect(i, j, 1, 1);
-  }
-  x.drawImage(advGrid, 0, 0, w, h);
+  x.fillStyle = 'rgba(120,125,135,.25)';
+  for (let i = 6; i < w; i += 12) for (let j = 6; j < h; j += 12) x.fillRect(i, j, 1, 1);
   x.strokeStyle = 'rgba(235,238,244,.7)'; x.lineWidth = 0.8; x.beginPath();
   for (const p of advP) {
     const a = flow(p.x, p.y), nx = p.x + Math.cos(a) * 22 * dt, ny = p.y + Math.sin(a) * 22 * dt;
@@ -1952,23 +1919,13 @@ function drawIdx() {
 /* =========================================================
    LOOP
    ========================================================= */
-let last = performance.now(), advAcc = 0, panelAcc = 0;
-function drawPanels(dt) {
-  advAcc += dt; panelAcc += dt;
-  if (advAcc >= 1 / 60) {
-    drawAdv(Math.min(0.05, advAcc));
-    advAcc = 0;
-  }
-  if (panelAcc >= 0.05) {
-    drawDiff(); drawVal(); drawIdx(); agentsTick(Math.min(0.15, panelAcc));
-    panelAcc = 0;
-  }
-}
+let last = performance.now(), panelTick = 0;
 function frame(now) {
   const elapsed = Math.max(0, (now - last) / 1000);
   const dt = Math.min(0.05, elapsed); last = now; T += dt;
   drawStage(dt, elapsed);
-  drawPanels(dt);
+  drawAdv(dt);
+  if ((panelTick++ % 3) === 0) { drawDiff(); drawVal(); drawIdx(); agentsTick(dt * 3); }
   requestAnimationFrame(frame);
 }
 let rzT, ready = false, started = false;
@@ -2389,7 +2346,6 @@ window.__haloTelemetry = (data) => {
         gpt: parseHaloColor(data.modelColors.gpt, DEFAULT_MODEL_RGB.gpt),
         gemini: parseHaloColor(data.modelColors.gemini, DEFAULT_MODEL_RGB.gemini),
         claude: parseHaloColor(data.modelColors.claude, DEFAULT_MODEL_RGB.claude),
-        deepseek: parseHaloColor(data.modelColors.deepseek, DEFAULT_MODEL_RGB.deepseek),
         grok: parseHaloColor(data.modelColors.grok, DEFAULT_MODEL_RGB.grok)
       };
     }

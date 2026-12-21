@@ -542,7 +542,6 @@ function testWheel(req, res) {
   });
 }
 
-let clientPerf = null;
 const server = http.createServer((req, res) => {
   const origin = req.headers.origin;
   res.setHeader('Vary', 'Origin');
@@ -575,19 +574,11 @@ const server = http.createServer((req, res) => {
   }
   if (reqPath === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ ok: true, fileExists: state.fileExists, seq: state.seq, clientPerf }));
+    res.end(JSON.stringify({ ok: true, fileExists: state.fileExists, seq: state.seq }));
     return;
   }
 
   if (reqPath === '/api/magpie/stats') {
-    if (parsedUrl.searchParams.has('raf')) {
-      const sample = {};
-      for (const key of ['raf', 'p95', 'max', 'tfps', 'mhz']) {
-        const value = Number(parsedUrl.searchParams.get(key));
-        sample[key] = Number.isFinite(value) ? value : 0;
-      }
-      clientPerf = { ...sample, at: new Date().toISOString() };
-    }
     const trafficMinutes = Number(parsedUrl.searchParams.get('trafficMin')) || 30;
     const matrixHours = Number(parsedUrl.searchParams.get('matrixHours')) || 24;
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });

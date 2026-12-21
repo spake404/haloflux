@@ -6,7 +6,6 @@
     gpt: '#ffffff',
     gemini: '#4285f4',
     claude: '#d97757',
-    deepseek: '#4d6bfe',
     grok: '#b8c0cc',
   };
 
@@ -43,7 +42,6 @@
       config.previewFamily === 'gpt' ||
       config.previewFamily === 'gemini' ||
       config.previewFamily === 'claude' ||
-      config.previewFamily === 'deepseek' ||
       config.previewFamily === 'grok'
     ) {
       return config.previewFamily;
@@ -63,7 +61,6 @@
           gpt: toHexColor(parsed.modelColors.gpt, DEFAULT_MODEL_COLORS.gpt),
           gemini: toHexColor(parsed.modelColors.gemini, DEFAULT_MODEL_COLORS.gemini),
           claude: toHexColor(parsed.modelColors.claude, DEFAULT_MODEL_COLORS.claude),
-          deepseek: toHexColor(parsed.modelColors.deepseek, DEFAULT_MODEL_COLORS.deepseek),
           grok: toHexColor(parsed.modelColors.grok, DEFAULT_MODEL_COLORS.grok),
         };
       }
@@ -91,7 +88,6 @@
     if (/(^|[\/:_-])(gpt|o1|o3|o4|codex|openai)([\/:_.-]|$)/.test(s) || s.includes('gpt-') || s.includes('codex')) {
       return 'gpt';
     }
-    if (s.includes('deepseek')) return 'deepseek';
     if (s.includes('gemini') || s.includes('google')) return 'gemini';
     if (s.includes('claude') || s.includes('anthropic') || s.includes('sonnet') || s.includes('opus') || s.includes('haiku')) {
       return 'claude';
@@ -299,93 +295,60 @@
     orig.panelCaps = [...document.querySelectorAll('.panels .p .cap')].map((el) => el.textContent || '');
   }
 
-  // Demo mode writes the same nodes independently. Invalidate on handoff.
-  let generation = 0, lastRenderedKey, lastColorKey, snapshotMinute;
-  function setText(el, next) {
-    next = String(next);
-    if (el.__generation !== generation || el.__last !== next) {
-      el.textContent = next;
-      el.__last = next;
-      el.__generation = generation;
-    }
-  }
-  function setHtml(el, next) {
-    if (el.__generation !== generation || el.__last !== next) {
-      el.innerHTML = next;
-      el.__last = next;
-      el.__generation = generation;
-    }
-  }
-  function setStyle(el, prop, next) {
-    const key = '__style' + prop;
-    if (el.__styleGeneration !== generation || el[key] !== next) {
-      el.style[prop] = next;
-      el[key] = next;
-      el.__styleGeneration = generation;
-    }
-  }
-
   function applyLiveTitles(isLive, statusNote) {
     captureOriginals();
     const t = dict();
     const sub = document.querySelector('header .brand p');
     if (sub) {
-      setText(sub, isLive
+      sub.textContent = isLive
         ? t.subtitleLive
-        : statusNote || t.subtitleOffline);
+        : statusNote || t.subtitleOffline;
     }
 
     const kpiLabels = document.querySelectorAll('header .kpi .k');
     kpiLabels.forEach((el, idx) => {
-      if (t.kpiLabels[idx]) setText(el, t.kpiLabels[idx]);
+      if (t.kpiLabels[idx]) el.textContent = t.kpiLabels[idx];
     });
 
     const panelTitles = document.querySelectorAll('.panels .p h3');
     const winLabel = fmtWindowLabel(config.trafficMinutes, config.lang);
     panelTitles.forEach((el, idx) => {
-      if (idx === 3) setText(el, t.diffTitle(winLabel));
-      else if (idx === 7) setText(el, t.idxTitle(config.matrixHours));
-      else if (t.panelTitles[idx]) setText(el, t.panelTitles[idx]);
+      if (idx === 3) el.textContent = t.diffTitle(winLabel);
+      else if (idx === 7) el.textContent = t.idxTitle(config.matrixHours);
+      else if (t.panelTitles[idx]) el.textContent = t.panelTitles[idx];
     });
 
     const panelCaps = document.querySelectorAll('.panels .p .cap');
     const rangeText =
       (lastSnapshot && lastSnapshot.matrixRangeLabel) || '00:00 → 23:00';
     panelCaps.forEach((el, idx) => {
-      if (idx === 4) setText(el, t.idxCap(rangeText));
-      else if (t.panelCaps[idx]) setText(el, t.panelCaps[idx]);
+      if (idx === 4) el.textContent = t.idxCap(rangeText);
+      else if (t.panelCaps[idx]) el.textContent = t.panelCaps[idx];
     });
   }
 
   function restoreOriginals() {
     if (!origCaptured) return;
     const sub = document.querySelector('header .brand p');
-    if (sub) setText(sub, orig.subtitle);
+    if (sub) sub.textContent = orig.subtitle;
     document.querySelectorAll('header .kpi .k').forEach((el, idx) => {
-      if (orig.kpiLabels[idx] != null) setText(el, orig.kpiLabels[idx]);
+      if (orig.kpiLabels[idx] != null) el.textContent = orig.kpiLabels[idx];
     });
     document.querySelectorAll('.panels .p h3').forEach((el, idx) => {
-      if (orig.panelTitles[idx] != null) setText(el, orig.panelTitles[idx]);
+      if (orig.panelTitles[idx] != null) el.textContent = orig.panelTitles[idx];
     });
     document.querySelectorAll('.panels .p .cap').forEach((el, idx) => {
-      if (orig.panelCaps[idx] != null) setText(el, orig.panelCaps[idx]);
+      if (orig.panelCaps[idx] != null) el.textContent = orig.panelCaps[idx];
     });
     const advOrig = ['ADVECT', 'PROJECT', 'RENDER'];
     document.querySelectorAll('#advBtns span').forEach((el, idx) => {
-      if (advOrig[idx]) setText(el, advOrig[idx]);
+      if (advOrig[idx]) el.textContent = advOrig[idx];
       el.classList.remove('active', 'burst');
     });
   }
 
   function renderSnapshot(data) {
-    const key = `${data.seq}:${config.lang}:${config.trafficMinutes}:${config.matrixHours}`;
-    // Initial replay can reuse seq=0. Midnight and rolling ranges also
-    // change without new requests. Keep the current series for the canvases.
-    const previous = lastSnapshot;
-    snapshotMinute = Math.floor(Date.now() / 60000);
     lastSnapshot = data;
-    if (key === lastRenderedKey && previous && previous.dayKey === data.dayKey &&
-        previous.updatedAt === data.updatedAt && previous.matrixRangeLabel === data.matrixRangeLabel) return;
     const t = dict();
     const today = data.today || {};
     const latest = data.latest;
@@ -401,11 +364,11 @@
     const k4 = document.getElementById('k4');
     const speedVal = today.lastTokPerSec || today.avgTokPerSec || 0;
 
-    if (k0) setText(k0, fmtTokens(today.total));
-    if (k1) setText(k1, fmtTokens(today.output));
-    if (k2) setText(k2, fmtTokens(today.cacheRead));
-    if (k3) setText(k3, String(today.requests || 0));
-    if (k4) setText(k4, speedVal > 0 ? speedVal.toFixed(0) + ' t/s' : '--');
+    if (k0) k0.textContent = fmtTokens(today.total);
+    if (k1) k1.textContent = fmtTokens(today.output);
+    if (k2) k2.textContent = fmtTokens(today.cacheRead);
+    if (k3) k3.textContent = String(today.requests || 0);
+    if (k4) k4.textContent = speedVal > 0 ? speedVal.toFixed(0) + ' t/s' : '--';
 
     const segs = document.querySelectorAll('.kpi .seg i');
     const okRate = today.requests > 0 ? (today.okCount / today.requests) * 100 : 100;
@@ -415,36 +378,36 @@
     const reqPct = Math.min(100, Math.max(10, (today.requests / 200) * 100));
     const widths = [reqPct, outShare, cacheHit, okRate, speedPct];
     segs.forEach((seg, idx) => {
-      if (widths[idx] != null) setStyle(seg, 'width', Math.round(widths[idx]) + '%');
+      if (widths[idx] != null) seg.style.width = Math.round(widths[idx]) + '%';
     });
 
     const stBig = document.getElementById('stBig');
     const stSm = document.querySelector('.ov.status .sm');
     if (stBig) {
-      setText(stBig, t.statusBig(today.requests || 0, fmtTokens(today.total)));
+      stBig.textContent = t.statusBig(today.requests || 0, fmtTokens(today.total));
     }
     if (stSm) {
-      setText(stSm, t.statusSm(
+      stSm.textContent = t.statusSm(
         fmtTokens(today.input),
         fmtTokens(today.output),
         today.cacheHitRatio || 0,
         fmtMs(today.avgTtftMs)
-      ));
+      );
     }
 
     const chkK = document.getElementById('chkK');
     const chkV = document.getElementById('chkV');
     const chkEl = document.getElementById('chk');
-    if (chkEl) setStyle(chkEl, 'opacity', 1);
+    if (chkEl) chkEl.style.opacity = 1;
     if (latest && chkK && chkV) {
-      setText(chkK, t.calloutKey(shortModel(latest.model), latest.status || 200));
+      chkK.textContent = t.calloutKey(shortModel(latest.model), latest.status || 200);
       const rateTxt = latest.tokPerSec > 0 ? ` · ${latest.tokPerSec} t/s` : '';
-      setText(chkV, t.calloutVal(
+      chkV.textContent = t.calloutVal(
         fmtTokens(latest.in),
         fmtTokens(latest.out),
         fmtTokens(latest.cacheRead),
         rateTxt
-      ));
+      );
     }
 
     const feedEl = document.getElementById('feed');
@@ -455,18 +418,18 @@
         const badgeText = item.status || 'OK';
         return `<div><span class="n">${esc(item.timeStr)}</span><span class="vb ${badgeCls}">${esc(badgeText)}</span>${esc(shortModel(item.model))} · ${esc(t.feedTokens(fmtTokens(item.in), fmtTokens(item.out)))}</div>`;
       });
-      setHtml(feedEl, rows.join(''));
+      feedEl.innerHTML = rows.join('');
     }
 
     const codeEl = document.getElementById('code');
     if (codeEl && latest) {
       const lines = t.codeLines(latest, data.allTime, fmtMs, fmtBytes, fmtTokens);
-      setHtml(codeEl, lines
+      codeEl.innerHTML = lines
         .map(
           (pair, idx) =>
             `<div><span class="ln">${String(idx + 1).padStart(3, '0')}</span><span class="op">${esc(pair[0])} = </span><span class="fn">${esc(pair[1])}</span></div>`
         )
-        .join(''));
+        .join('');
     }
 
     const routesEl = document.getElementById('routes');
@@ -484,7 +447,7 @@
           html += `<span><span class="chip ${chipCls}">${esc(item.share)}%</span></span>`;
         });
       }
-      setHtml(routesEl, html);
+      routesEl.innerHTML = html;
     }
 
     const agEl = document.getElementById('agents');
@@ -498,31 +461,29 @@
         const cells = row.children[2] ? row.children[2].children : [];
         const stEl = row.children[3];
         if (!item) {
-          if (idEl) setText(idEl, String(idx + 1).padStart(2, '0'));
-          if (rlEl) setText(rlEl, t.idle);
-          for (let k = 0; k < cells.length; k++) setStyle(cells[k], 'background', '#1d1f24');
+          if (idEl) idEl.textContent = String(idx + 1).padStart(2, '0');
+          if (rlEl) rlEl.textContent = t.idle;
+          for (let k = 0; k < cells.length; k++) cells[k].style.background = '#1d1f24';
           if (stEl) {
-            setText(stEl, '--');
-            if (stEl.className !== 'st') stEl.className = 'st';
+            stEl.textContent = '--';
+            stEl.className = 'st';
           }
           return;
         }
         const ok = item.status >= 200 && item.status < 300;
         const level = Math.max(1, Math.min(6, Math.ceil((item.tokPerSec || 20) / 20)));
         const col = ok ? (idx === 0 ? '#f0a6c6' : '#98e0cf') : '#f0a6c6';
-        if (idEl) setText(idEl, item.timeStr.slice(3));
-        if (rlEl) setText(rlEl, item.agent.slice(0, 6));
+        if (idEl) idEl.textContent = item.timeStr.slice(3);
+        if (rlEl) rlEl.textContent = item.agent.slice(0, 6);
         for (let k = 0; k < cells.length; k++) {
-          setStyle(cells[k], 'background', k < level ? col : '#1d1f24');
+          cells[k].style.background = k < level ? col : '#1d1f24';
         }
         if (stEl) {
-          setText(stEl, item.tokPerSec > 0 ? `${Math.round(item.tokPerSec)}t/s` : fmtMs(item.ms));
-          const cls = idx === 0 ? 'st w' : 'st';
-          if (stEl.className !== cls) stEl.className = cls;
+          stEl.textContent = item.tokPerSec > 0 ? `${Math.round(item.tokPerSec)}t/s` : fmtMs(item.ms);
+          stEl.className = 'st' + (idx === 0 ? ' w' : '');
         }
       });
     }
-    lastRenderedKey = key;
   }
 
   function renderOffline() {
@@ -530,8 +491,8 @@
     applyLiveTitles(false, t.subtitleOffline);
     const stBig = document.getElementById('stBig');
     const stSm = document.querySelector('.ov.status .sm');
-    if (stBig) setText(stBig, t.offlineBig);
-    if (stSm) setText(stSm, t.offlineSm(config.url));
+    if (stBig) stBig.textContent = t.offlineBig;
+    if (stSm) stSm.textContent = t.offlineSm(config.url);
   }
 
   function pushHaloTelemetry(data) {
@@ -604,16 +565,10 @@
   async function pollOnce() {
     if (!config.enabled || window.__wpPaused || inFlight) return;
     inFlight = true;
-    const url = config.url;
     try {
       const sep = config.url.includes('?') ? '&' : '?';
-      let reqUrl = `${config.url}${sep}trafficMin=${encodeURIComponent(config.trafficMinutes)}&matrixHours=${encodeURIComponent(config.matrixHours)}`;
-      if (window.__haloPerfSample) {
-        const { rafFps, p95Ms, maxMs, targetFps, mouseHz } = window.__haloPerfSample();
-        reqUrl += `&raf=${rafFps}&p95=${p95Ms}&max=${maxMs}&tfps=${targetFps}&mhz=${mouseHz}`;
-      }
+      const reqUrl = `${config.url}${sep}trafficMin=${encodeURIComponent(config.trafficMinutes)}&matrixHours=${encodeURIComponent(config.matrixHours)}`;
       const data = await fetchStats(reqUrl);
-      if (!config.enabled || url !== config.url) return;
       if (!data || !data.ok || data.fileExists === false) throw new Error('Usage data unavailable');
       window.__magpieActive = true;
       renderSnapshot(data);
@@ -628,7 +583,7 @@
       }
       lastSeq = data.seq;
     } catch {
-      if (config.enabled && url === config.url && !lastSnapshot && !window.__magpieAutoFallback) {
+      if (!lastSnapshot && !window.__magpieAutoFallback) {
         window.__magpieActive = true;
         renderOffline();
         pushHaloTelemetry(null);
@@ -648,8 +603,6 @@
       lastSnapshot = null;
       lastSeq = null;
       restoreOriginals();
-      generation++;
-      lastRenderedKey = lastColorKey = advBtns = null;
       pushHaloTelemetry(null);
       return;
     }
@@ -677,7 +630,6 @@
             gpt: toHexColor(next.modelColors.gpt, config.modelColors.gpt),
             gemini: toHexColor(next.modelColors.gemini, config.modelColors.gemini),
             claude: toHexColor(next.modelColors.claude, config.modelColors.claude),
-            deepseek: toHexColor(next.modelColors.deepseek, config.modelColors.deepseek),
             grok: toHexColor(next.modelColors.grok, config.modelColors.grok),
           };
         }
@@ -704,10 +656,7 @@
         pushHaloTelemetry(null);
       }
       syncBrowserColorUI();
-      if (pollChanged) {
-        lastRenderedKey = null;
-        restartPolling();
-      }
+      if (pollChanged) restartPolling();
     },
     getColorConfig() {
       return {
@@ -726,7 +675,6 @@
           gpt: toHexColor(patch.modelColors.gpt, config.modelColors.gpt),
           gemini: toHexColor(patch.modelColors.gemini, config.modelColors.gemini),
           claude: toHexColor(patch.modelColors.claude, config.modelColors.claude),
-          deepseek: toHexColor(patch.modelColors.deepseek, config.modelColors.deepseek),
           grok: toHexColor(patch.modelColors.grok, config.modelColors.grok),
         };
       }
@@ -735,7 +683,6 @@
         patch.previewFamily === 'gpt' ||
         patch.previewFamily === 'gemini' ||
         patch.previewFamily === 'claude' ||
-        patch.previewFamily === 'deepseek' ||
         patch.previewFamily === 'grok'
       ) {
         config.previewFamily = patch.previewFamily;
@@ -786,17 +733,12 @@
     }));
   }
 
-  let advBtns, lastTab0, lastTab1, lastTab2, lastActiveIdx, advGrid;
-  function syncAdvTabs(ageSec) {
-    if (!advBtns || !advBtns[0].isConnected || !advBtns[1].isConnected || !advBtns[2].isConnected) {
-      const nodes = document.querySelectorAll('#advBtns span');
-      if (nodes.length < 3) return;
-      advBtns = nodes;
-      lastTab0 = lastTab1 = lastTab2 = lastActiveIdx = null;
-    }
-    const btns = advBtns;
+  function syncAdvTabs() {
+    const btns = document.querySelectorAll('#advBtns span');
+    if (btns.length < 3) return;
     const t = dict();
     const latest = lastSnapshot && lastSnapshot.latest;
+    const ageSec = latest && latest.t ? (Date.now() - new Date(latest.t).getTime()) / 1000 : 9999;
     const isErr = !!(latest && latest.status >= 400 && ageSec < 45);
     const isBurst =
       isErr ||
@@ -805,12 +747,10 @@
     const isActive = !isBurst && ageSec < 45;
 
     const activeIdx = isBurst ? 2 : isActive ? 1 : 0;
-    const tab2 = isErr ? t.advErrTab : t.advTabs[2];
-    if (lastTab0 !== t.advTabs[0]) btns[0].textContent = lastTab0 = t.advTabs[0];
-    if (lastTab1 !== t.advTabs[1]) btns[1].textContent = lastTab1 = t.advTabs[1];
-    if (lastTab2 !== tab2) btns[2].textContent = lastTab2 = tab2;
-    if (activeIdx === lastActiveIdx) return;
-    lastActiveIdx = activeIdx;
+    btns[0].textContent = t.advTabs[0];
+    btns[1].textContent = t.advTabs[1];
+    btns[2].textContent = isErr ? t.advErrTab : t.advTabs[2];
+
     btns.forEach((btn, idx) => {
       btn.classList.toggle('on', idx === activeIdx);
       btn.classList.toggle('active', idx === 1 && activeIdx === 1);
@@ -835,16 +775,10 @@
     ctx.fillStyle = advBurst > 0.15 ? 'rgba(14,15,18,0.16)' : 'rgba(14,15,18,0.24)';
     ctx.fillRect(0, 0, w, h);
 
-    if (!advGrid || advGrid.width !== Math.ceil(w) || advGrid.height !== Math.ceil(h)) {
-      advGrid = document.createElement('canvas');
-      advGrid.width = Math.ceil(w); advGrid.height = Math.ceil(h);
-      const grid = advGrid.getContext('2d');
-      grid.fillStyle = 'rgba(120,125,135,0.22)';
-      for (let gx = 6; gx < w; gx += 14) {
-        for (let gy = 6; gy < h; gy += 14) grid.fillRect(gx, gy, 1, 1);
-      }
+    ctx.fillStyle = 'rgba(120,125,135,0.22)';
+    for (let gx = 6; gx < w; gx += 14) {
+      for (let gy = 6; gy < h; gy += 14) ctx.fillRect(gx, gy, 1, 1);
     }
-    ctx.drawImage(advGrid, 0, 0, w, h);
 
     const isErr = !!(latest && latest.status >= 400 && ageSec < 45);
     const groups = { cache: [], in: [], out: [] };
@@ -891,7 +825,7 @@
       ctx.stroke();
     });
 
-    syncAdvTabs(ageSec);
+    syncAdvTabs();
   };
 
   window.__drawMagpieDiff = function (canvas, elapsed) {
@@ -899,10 +833,6 @@
     const w = canvas.w;
     const h = canvas.h;
     if (!ctx || !w || !h) return;
-    // The rolling minute series advances even if no request arrived.
-    const diffKey = `${generation}:${lastSnapshot?.seq}:${lastSnapshot?.updatedAt}:${config.trafficMinutes}:${config.lang}:${w}:${h}:${snapshotMinute}:${lastSnapshot?.trafficMinutes}`;
-    if (canvas.diffKey === diffKey) return;
-    canvas.diffKey = diffKey;
     ctx.clearRect(0, 0, w, h);
 
     const t = dict();
@@ -982,22 +912,6 @@
     const w = canvas.w;
     const h = canvas.h;
     if (!ctx || !w || !h) return;
-    const cols = Math.max(
-      4,
-      Math.min(24, (lastSnapshot && lastSnapshot.matrixHours) || config.matrixHours || 24)
-    );
-    const lx = Math.min(76, Math.max(54, w * 0.2));
-    const rx = 38;
-    const cw = (w - lx - rx) / cols;
-    const nowHour =
-      lastSnapshot && typeof lastSnapshot.matrixNowIndex === 'number'
-        ? lastSnapshot.matrixNowIndex
-        : Math.min(cols - 1, new Date().getHours());
-    const scan = Math.floor((elapsed * 4) % cols);
-
-    const idxKey = `${generation}:${lastSnapshot?.seq}:${lastSnapshot?.updatedAt}:${config.matrixHours}:${lastSnapshot?.matrixRangeLabel}:${cols}:${nowHour}:${scan}:${w}:${h}`;
-    if (canvas.idxKey === idxKey) return;
-    canvas.idxKey = idxKey;
     ctx.clearRect(0, 0, w, h);
 
     const list =
@@ -1005,7 +919,20 @@
         ? lastSnapshot.modelMatrix.slice(0, 7)
         : [];
     const rows = Math.max(list.length, 6);
+    const cols = Math.max(
+      4,
+      Math.min(24, (lastSnapshot && lastSnapshot.matrixHours) || config.matrixHours || 24)
+    );
+    const lx = Math.min(76, Math.max(54, w * 0.2));
+    const rx = 38;
+    const cw = (w - lx - rx) / cols;
     const ch = h / rows;
+    const nowHour =
+      lastSnapshot && typeof lastSnapshot.matrixNowIndex === 'number'
+        ? lastSnapshot.matrixNowIndex
+        : Math.min(cols - 1, new Date().getHours());
+    const scan = Math.floor((elapsed * 4) % cols);
+
     let maxCell = 1;
     list.forEach((m) => {
       (m.hours || []).forEach((v) => {
@@ -1179,36 +1106,32 @@
     if (!colorUi) initBrowserColorUI();
     if (colorUi) {
       const show = !config.fromWallpaperEngine;
-      const key = [show, config.lang, config.modelColor, config.previewFamily,
-        lastFamilySeen, ...Object.values(config.modelColors)].join(':');
-      if (key === lastColorKey) return;
-      lastColorKey = key;
-      setStyle(colorUi.wrap, 'display', show ? '' : 'none');
+      colorUi.wrap.style.display = show ? '' : 'none';
       if (show) {
         const isEn = config.lang === 'en';
         const btnTxt = colorUi.wrap.querySelector('#mhColorBtnTxt');
         const enTxt = colorUi.wrap.querySelector('#mhColorEnTxt');
         const resetTxt = colorUi.wrap.querySelector('#mhColorReset');
-        if (btnTxt) setText(btnTxt, isEn ? 'HALO COLOR' : '光环配色');
-        if (enTxt) setText(enTxt, isEn ? 'Model Halo Tint' : '模型光环染色');
-        if (resetTxt) setText(resetTxt, isEn ? 'Reset' : '重置默认');
-        setText(colorUi.autoBtn, isEn ? 'Follow Live' : '跟随实时模型');
+        if (btnTxt) btnTxt.textContent = isEn ? 'HALO COLOR' : '光环配色';
+        if (enTxt) enTxt.textContent = isEn ? 'Model Halo Tint' : '模型光环染色';
+        if (resetTxt) resetTxt.textContent = isEn ? 'Reset' : '重置默认';
+        colorUi.autoBtn.textContent = isEn ? 'Follow Live' : '跟随实时模型';
         colorUi.autoBtn.classList.toggle('on', config.previewFamily === 'auto');
 
         const activeFam = effectiveFamily(lastFamilySeen);
         colorUi.enEl.checked = !!config.modelColor;
         colorUi.rowsEl.classList.toggle('off', !config.modelColor);
-        setText(colorUi.famEl, activeFam.toUpperCase());
+        colorUi.famEl.textContent = activeFam.toUpperCase();
         const activeHex =
           config.modelColor && config.modelColors[activeFam]
             ? config.modelColors[activeFam]
             : '#8f96a6';
-        setStyle(colorUi.dotEl, 'background', activeHex);
+        colorUi.dotEl.style.background = activeHex;
 
         ['gpt', 'gemini', 'claude', 'grok'].forEach((fam) => {
           const hex = toHexColor(config.modelColors[fam], DEFAULT_MODEL_COLORS[fam]);
           if (colorUi.inputs[fam].value !== hex) colorUi.inputs[fam].value = hex;
-          setText(colorUi.hexes[fam], hex);
+          colorUi.hexes[fam].textContent = hex;
           colorUi.rowEls[fam].classList.toggle('act', !!config.modelColor && activeFam === fam);
         });
       }
