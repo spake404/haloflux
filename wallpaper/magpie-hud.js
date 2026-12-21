@@ -6,6 +6,7 @@
     gpt: '#ffffff',
     gemini: '#4285f4',
     claude: '#d97757',
+    deepseek: '#4d6bfe',
     grok: '#b8c0cc',
   };
 
@@ -42,6 +43,7 @@
       config.previewFamily === 'gpt' ||
       config.previewFamily === 'gemini' ||
       config.previewFamily === 'claude' ||
+      config.previewFamily === 'deepseek' ||
       config.previewFamily === 'grok'
     ) {
       return config.previewFamily;
@@ -61,6 +63,7 @@
           gpt: toHexColor(parsed.modelColors.gpt, DEFAULT_MODEL_COLORS.gpt),
           gemini: toHexColor(parsed.modelColors.gemini, DEFAULT_MODEL_COLORS.gemini),
           claude: toHexColor(parsed.modelColors.claude, DEFAULT_MODEL_COLORS.claude),
+          deepseek: toHexColor(parsed.modelColors.deepseek, DEFAULT_MODEL_COLORS.deepseek),
           grok: toHexColor(parsed.modelColors.grok, DEFAULT_MODEL_COLORS.grok),
         };
       }
@@ -88,6 +91,7 @@
     if (/(^|[\/:_-])(gpt|o1|o3|o4|codex|openai)([\/:_.-]|$)/.test(s) || s.includes('gpt-') || s.includes('codex')) {
       return 'gpt';
     }
+    if (s.includes('deepseek')) return 'deepseek';
     if (s.includes('gemini') || s.includes('google')) return 'gemini';
     if (s.includes('claude') || s.includes('anthropic') || s.includes('sonnet') || s.includes('opus') || s.includes('haiku')) {
       return 'claude';
@@ -630,6 +634,7 @@
             gpt: toHexColor(next.modelColors.gpt, config.modelColors.gpt),
             gemini: toHexColor(next.modelColors.gemini, config.modelColors.gemini),
             claude: toHexColor(next.modelColors.claude, config.modelColors.claude),
+            deepseek: toHexColor(next.modelColors.deepseek, config.modelColors.deepseek),
             grok: toHexColor(next.modelColors.grok, config.modelColors.grok),
           };
         }
@@ -675,6 +680,7 @@
           gpt: toHexColor(patch.modelColors.gpt, config.modelColors.gpt),
           gemini: toHexColor(patch.modelColors.gemini, config.modelColors.gemini),
           claude: toHexColor(patch.modelColors.claude, config.modelColors.claude),
+          deepseek: toHexColor(patch.modelColors.deepseek, config.modelColors.deepseek),
           grok: toHexColor(patch.modelColors.grok, config.modelColors.grok),
         };
       }
@@ -683,6 +689,7 @@
         patch.previewFamily === 'gpt' ||
         patch.previewFamily === 'gemini' ||
         patch.previewFamily === 'claude' ||
+        patch.previewFamily === 'deepseek' ||
         patch.previewFamily === 'grok'
       ) {
         config.previewFamily = patch.previewFamily;
