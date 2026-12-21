@@ -1841,7 +1841,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     <canvas id="stage"></canvas>
     <div id="v1FocusVeil" aria-hidden="true"></div>
 
-    <!-- 4-Model Halo Color Customizer Popover -->
+    <!-- 5-Model Halo Color Customizer Popover -->
     <div class="color-pop" id="colorPop">
       <div class="cp-head">
         <label style="cursor:pointer;display:flex;align-items:center;gap:6px">
@@ -2388,33 +2388,52 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     ];
   }
   function buildPaletteFromRgb(rgb) {
+    rgb = rgb.map(Math.round);
     const WHT = [255, 255, 255], BLK = [4, 7, 14];
     const c = (arr, a) => `rgba(${arr[0]},${arr[1]},${arr[2]},${a})`;
     const csv = arr => `${arr[0]},${arr[1]},${arr[2]}`;
+    const chroma = halo.modelColor ? (Math.max(...rgb) - Math.min(...rgb)) / 255 : 0;
     if (isLightStage()) {
       const inkCore = mixRgb(rgb, BLK, 0.65), inkCore2 = mixRgb(rgb, BLK, 0.48);
       const mid = mixRgb(rgb, [7, 87, 81], 0.22);
       return {
+        chroma, burstAlphaScale: 1 - 0.45 * chroma,
+        dashRgb: halo.modelColor ? inkCore2 : parseHexRgb(getTS().inkMain),
+        f0: [[0, c(inkCore2, .97)], [.32, c(rgb, .85)], [1, c(rgb, .42)]],
+        f1: [[0, c(rgb, .92)], [.35, c(inkCore2, .8)], [1, c(rgb, .36)]],
         s0: [[0, c(inkCore, 0.76)], [0.40, c(rgb, 0.50)], [1, c(rgb, 0.09)]],
         s1: [[0, c(inkCore2, 0.68)], [0.34, c(mid, 0.44)], [1, c(rgb, 0.07)]],
         s2: [[0, c(inkCore, 0.62)], [0.34, c(rgb, 0.38)], [1, c(rgb, 0.06)]],
         atmos0: csv(rgb),
         atmos1: csv(mid),
         comet: csv(mixRgb(rgb, BLK, 0.45)),
-        rim: isLightRing() ? csv(mixRgb(rgb, BLK, 0.84)) : csv(mixRgb(rgb, [230, 228, 220], 0.65))
+        rim: csv(halo.modelColor ? inkCore2 : parseHexRgb(getTS().inkMain))
       };
     }
-    const core = mixRgb(rgb, WHT, 0.72), core2 = mixRgb(rgb, WHT, 0.56);
-    const mid = mixRgb(rgb, WHT, 0.28), mid2 = mixRgb(rgb, WHT, 0.16);
-    const deep = mixRgb(rgb, [0, 0, 0], 0.22);
+    const core = mixRgb(rgb, WHT, 0.30);
+    const core2 = mixRgb(rgb, WHT, 0.16);
+    const mid = mixRgb(rgb, WHT, 0.06);
+    const mid2 = rgb;
+    const out = mixRgb(rgb, BLK, 0.08), rim = mixRgb(rgb, WHT, 0.58);
+    const deep = mixRgb(rgb, BLK, 0.28);
+    const fade = mixRgb(rgb, BLK, 0.45);
+    const dashRgb = mixRgb(rgb, WHT, 0.24);
     return {
-      s0: [[0, c(core, 1)], [0.35, c(mid, 0.88)], [1, c(rgb, 0.34)]],
-      s1: [[0, c(core2, 1)], [0.30, c(mid2, 0.84)], [1, c(deep, 0.32)]],
-      s2: [[0, c(core, 1)], [0.30, c(mid, 0.80)], [1, c(rgb, 0.30)]],
+      s0: [[0, c(core, 1)], [0.35, c(mid, 0.88)], [1, c(out, 0.36)]],
+      s1: [[0, c(core2, 1)], [0.3, c(mid2, 0.85)], [1, c(deep, 0.34)]],
+      s2: [[0, c(core, 1)], [0.3, c(mid, 0.82)], [1, c(out, 0.32)]],
+      h0: [[0, c(mid, 0.94)], [0.25, c(out, 0.7)], [0.7, c(deep, 0.26)], [1, c(fade, 0)]],
+      h1: [[0, c(core, 1)], [0.2, c(mid, 0.68)], [0.65, c(out, 0.24)], [1, c(deep, 0)]],
+      h2: [[0, c(core2, 0.9)], [0.25, c(mid2, 0.62)], [0.7, c(deep, 0.22)], [1, c(fade, 0)]],
+      f0: [[0, c(mixRgb(rgb, WHT, 0.14), 0.95)], [0.32, c(rgb, 0.85)], [1, c(deep, 0.42)]],
+      f1: [[0, c(rgb, 0.92)], [0.35, c(mixRgb(rgb, BLK, 0.14), 0.80)], [1, c(fade, 0.36)]],
+      chroma,
+      burstAlphaScale: 1 - 0.45 * chroma,
+      dashRgb,
       atmos0: csv(mid2),
       atmos1: csv(deep),
       comet: csv(mixRgb(rgb, WHT, 0.42)),
-      rim: csv(mixRgb(rgb, WHT, 0.58))
+      rim: csv(rim)
     };
   }
 
@@ -2422,14 +2441,16 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   function buildOuterGradients() {
     if (!RMAX) return;
     curPal = buildPaletteFromRgb(halo.curRgb);
+    curPal.enabled = halo.modelColor;
     const mkG = (stops, r1) => {
       const g = S_MAIN.createRadialGradient(cx, cy, RO, cx, cy, r1);
       stops.forEach(s => g.addColorStop(s[0], s[1]));
       return g;
     };
-    GR.s0 = mkG(curPal.s0, RMAX * 0.95);
-    GR.s1 = mkG(curPal.s1, RMAX * 0.95);
-    GR.s2 = mkG(curPal.s2, RMAX * 0.95);
+    for (const key of ['s0','s1','s2','h0','h1','h2','f0','f1']) {
+      const stops = curPal[key] || curPal['s' + key[1]];
+      GR[key] = mkG(stops, RMAX * 0.95);
+    }
   }
 
   function syncDesiredRgb() {
@@ -2701,12 +2722,16 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     flyBands = Array.from({ length: 7 }, newFlyBand);
     flyers = Array.from({ length: Math.round(Math.min(650, 260 + W * 0.22) * C.flyerCount) }, () => newFlyer(true));
   }
+  let laneKey;
+  const targetLaneKey = () => [uiState.theme, halo.modelColor, ...halo.tgtRgb].join('/');
   function buildLanes() {
+    laneKey = targetLaneKey();
     laneC = mkd(W, H, DPR);
     const x = laneC.x;
+    const ink = halo.modelColor ? halo.tgtRgb.join(',') : isLightStage() ? getTS().laneRgb : '210,205,235';
     for (let i = 0; i < 620; i++) {
       const a = rr(-thS, thS);
-      x.strokeStyle = isLightStage() ? `rgba(${getTS().laneRgb},${rr(0.075, 0.16)})` : `rgba(210,205,235,${rr(0.01, 0.034)})`; x.lineWidth = isLightStage() ? rr(0.75, 1.35) : rr(0.55, 1.05);
+      x.strokeStyle = isLightStage() ? `rgba(${ink},${rr(0.075, 0.16)})` : `rgba(${ink},${rr(0.01, 0.034)})`; x.lineWidth = isLightStage() ? rr(0.75, 1.35) : rr(0.55, 1.05);
       const r0 = RO + 4, r1 = rr(RO + 60, RMAX * 0.8);
       x.beginPath(); x.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); x.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); x.stroke();
     }
@@ -3049,8 +3074,10 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     }
     for (const key in buckets) {
       const arr = buckets[key], f0 = arr[0];
-      S.strokeStyle = f0.tint ? GR.s1 : GR.s0;
-      S.globalAlpha = Math.min(1, FLY_A[f0.lv] * (bursts ? C.burstBright : C.flyerBright) * (isLightStage() ? 0.80 : 0.65));
+      S.strokeStyle = f0.tint ? GR.f1 : GR.f0;
+      const bright = bursts ? C.burstBright : C.flyerBright;
+      S.globalAlpha = Math.min(1, FLY_A[f0.lv] * bright * (isLightStage() ? .80 : .65))
+        * (bursts ? curPal.burstAlphaScale : 1);
       S.lineWidth = ((key % 1000) >= 100 ? 1.4 : 0.8) * C.flyerWidth * (isLightStage() ? 1.28 : 1);
       S.beginPath();
       for (let i = 0; i < arr.length; i += 2) {
@@ -3059,6 +3086,43 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
         const ca = Math.cos(a), sa = Math.sin(a);
         S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * r1, cy + sa * r1);
       }
+      S.stroke();
+    }
+    S.globalAlpha = 1;
+  }
+
+  function drawOuterNear(r0, tsS, ltStage) {
+    const col = { dash: [], tip: [] };
+    drawStrands(strandLayers[2], col);
+    drawStrands(strandLayers[4], col);
+    drawStrands(strandLayers[3], null);
+    const dash = 'rgb(' + curPal.dashRgb.join(',') + ')';
+    S.strokeStyle = dash; S.lineWidth = ltStage ? 1.35 : 1.05;
+    for (const lv of [0.35, 0.65, 1]) {
+      S.globalAlpha = Math.min(1, lv * C.dashBright * (ltStage ? 0.86 : 1)); S.beginPath();
+      const dp = col.dash;
+      for (let i = 0; i < dp.length; i += 5) {
+        const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
+        S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2]));
+        S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
+      }
+      S.stroke();
+    }
+    const tealTip = ltStage && !halo.modelColor;
+    S.fillStyle = tealTip ? tsS.tealHex : dash;
+    for (let i = 0; i < col.tip.length; i += 4) {
+      S.globalAlpha = Math.min(1, col.tip[i + 3] * (ltStage ? 0.95 : 1.2));
+      const r = r0 + col.tip[i + 2];
+      const x = cx + col.tip[i] * r, y = cy + col.tip[i + 1] * r;
+      S.fillRect(x - .8, y - .8, 1.6, 1.6);
+    }
+    drawFlyers(true);
+    S.strokeStyle = GR.s0;
+    for (const f of flares) {
+      const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
+      const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)));
+      S.globalAlpha = Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1)); S.lineWidth = ltStage ? 1.15 : 0.85;
+      radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.48, r0, L, f.seed, 0.4);
       S.stroke();
     }
     S.globalAlpha = 1;
@@ -3255,7 +3319,8 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
         dirtyGrad = true;
       }
     }
-    if (dirtyGrad) buildOuterGradients();
+    if (dirtyGrad || curPal.enabled !== halo.modelColor) buildOuterGradients();
+    if (!dirtyGrad && laneKey !== targetLaneKey()) buildLanes();
 
     halo.load += (halo.targetLoad - halo.load) * (1 - Math.exp(-dt * 1.6));
     halo.burst *= Math.exp(-dt * 0.72);
@@ -3392,8 +3457,8 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     }
     G.restore(); S.restore();
 
-    // Outer 5-layer beams
-    S.globalCompositeOperation = beamOp;
+    // Keep chromatic bursts from adding up to white.
+    S.globalCompositeOperation = ltStage || curPal.chroma > 0 ? 'source-over' : 'lighter';
     S.drawImage(laneC, 0, 0, W, H);
     if (C.atmos > 0) {
       const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7);
@@ -3406,44 +3471,15 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     for (const h of hazes) {
       const e = Math.min(1, h.age / 0.12) * (h.age > h.life ? Math.max(0, 1 - (h.age - h.life) / 0.6) : 1);
       if (e <= 0.01) continue;
+      S.strokeStyle = GR['h' + (h.tint % 3)]; S.globalAlpha = Math.min(1, h.alpha * e * 0.55 * C.hazeBright); S.lineWidth = 0.55;
       radialLines(h.a + ringRot - h.w / 2, h.a + ringRot + h.w / 2, OSTEP * 0.6, r0, h.cur * span, h.seed, 0.45);
-      S.strokeStyle = GR['s' + (h.tint % 3)]; S.globalAlpha = Math.min(1, h.alpha * e * 0.55 * C.hazeBright); S.lineWidth = 0.55; S.stroke();
+      S.stroke();
     }
     drawStrands(strandLayers[0], null);
     drawStrands(strandLayers[1], null);
     drawFlyers(false);
 
-    const col = { dash: [], tip: [] };
-    drawStrands(strandLayers[2], col);
-    drawStrands(strandLayers[4], col);
-    drawStrands(strandLayers[3], null);
-    S.strokeStyle = ltStage ? tsS.inkMain : '#fff'; S.lineWidth = ltStage ? 1.35 : 1.05;
-    for (const lv of [0.35, 0.65, 1]) {
-      S.globalAlpha = Math.min(1, lv * C.dashBright * (ltStage ? 0.86 : 1)); S.beginPath();
-      const dp = col.dash;
-      for (let i = 0; i < dp.length; i += 5) {
-        const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
-        S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2]));
-        S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
-      }
-      S.stroke();
-    }
-    S.fillStyle = ltStage ? tsS.tealHex : '#fff';
-    for (let i = 0; i < col.tip.length; i += 4) {
-      S.globalAlpha = Math.min(1, col.tip[i + 3] * (ltStage ? 0.95 : 1.2));
-      const r = r0 + col.tip[i + 2];
-      S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6);
-    }
-    drawFlyers(true);
-    S.strokeStyle = GR.s0;
-    for (const f of flares) {
-      const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
-      const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)));
-      radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.48, r0, L, f.seed, 0.4);
-      S.globalAlpha = Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1)); S.lineWidth = ltStage ? 1.15 : 0.85; S.stroke();
-    }
-    S.globalAlpha = 1;
-
+    drawOuterNear(r0, tsS, ltStage);
     drawRing(dt);
 
     // 2-stage low-res glow pyramid (dark mode only; eye-care mode avoids bright bloom haze)
@@ -4557,6 +4593,8 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   }
 
   // Boot sequence
+  syncDesiredRgb();
+  halo.curRgb = [...halo.tgtRgb];
   syncHudView();
   resizeAll();
   pollLiveTelemetry();
