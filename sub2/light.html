@@ -2132,7 +2132,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
 <div id="toastWrap"></div>
 
-<script src="halo-gl-lines.js"></script>
 <script src="manual-camera.js"></script>
 <script src="audio-reactive.js"></script>
 <script src="audio-ui.js"></script>
@@ -2154,7 +2153,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   const easeOX = t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
   const hash = x => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };
 
-  let DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+  let DPR = Math.min(window.devicePixelRatio || 1, 2);
   const FONT = '"JetBrains Mono",Consolas,monospace';
   const RING_CJK_FONT = `${FONT}, "Microsoft YaHei", "PingFang SC", sans-serif`;
 
@@ -2394,15 +2393,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       Math.round(a[2] + (b[2] - a[2]) * t)
     ];
   }
-  const lines = window.__haloLines;
-  let gpuLines = null;
-  function compositeLines() {
-    gpuLines?.flushTo(S, stage.width, stage.height, cam, DPR, W, H, cx, cy, RO,
-      1, false, false, curPal.chroma > 0, isLightStage());
-  }
-  function packedLineColor(r, g, b) {
-    return -1 - ((r << 16) | (g << 8) | b);
-  }
   function buildPaletteFromRgb(rgb) {
     rgb = rgb.map(Math.round);
     const WHT = [255, 255, 255], BLK = [4, 7, 14];
@@ -2463,12 +2453,21 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       stops.forEach(s => g.addColorStop(s[0], s[1]));
       return g;
     };
-    const rows = ['s0','s1','s2','h0','h1','h2','f0','f1'].map(key => {
+    for (const key of ['s0','s1','s2','h0','h1','h2','f0','f1']) {
       const stops = curPal[key] || curPal['s' + key[1]];
       GR[key] = mkG(stops, RMAX * 0.95);
-      return stops;
-    });
-    lines?.setGradients(rows);
+    }
+  }
+
+  function setText(el, value) {
+    if (el.textContent !== value) el.textContent = value;
+  }
+  // Compare generated markup before the browser normalizes it.
+  const panelHtml = new WeakMap();
+  function setPanelHtml(el, html) {
+    if (panelHtml.get(el) === html) return;
+    el.innerHTML = html;
+    panelHtml.set(el, html);
   }
 
   function syncDesiredRgb() {
@@ -2481,7 +2480,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const picked = halo.customPicked?.[fam] ? halo.modelColors[fam] : (baseMap[fam] || baseMap.gpt);
     halo.tgtRgb = [...picked];
     const famEl = document.getElementById('cpActiveFam');
-    if (famEl) famEl.textContent = (halo.previewFamily !== 'auto' ? 'PIN:' : 'LIVE:') + fam.toUpperCase();
+    if (famEl) setText(famEl, (halo.previewFamily !== 'auto' ? 'PIN:' : 'LIVE:') + fam.toUpperCase());
     document.querySelectorAll('.cp-row').forEach(r => r.classList.toggle('act', r.dataset.cfam === fam));
   }
 
@@ -2600,8 +2599,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   /* ---------- Inner Web, Runners & Comets ---------- */
   function buildWeb() {
     const size = 2 * R + 4;
-    webBase = mkd(size, size, 1);
-    webLayers = [0, 1, 2].map(() => mkd(size, size, 1));
+    const webDpr = Math.min(DPR, 4096 / size);
+    webBase = mkd(size, size, webDpr);
+    webLayers = [0, 1, 2].map(() => mkd(size, size, webDpr));
     const all = [webBase, ...webLayers];
     all.forEach(c => c.x.translate(R + 2, R + 2));
     const b = webBase.x;
@@ -3050,16 +3050,11 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   }
 
   const EDGE_A = [0.28, 0.62, 1], FLY_A = [0.16, 0.36, 0.7];
-  function radialLines(a0, a1, st, r0, L, seed, lo, row) {
+  function radialLines(a0, a1, st, r0, L, seed, lo) {
     S.beginPath();
     let k = 0;
     for (let a = a0; a < a1; a += st, k++) {
       const l = L * (lo + (1 - lo) * hash(k + seed)), ca = Math.cos(a), sa = Math.sin(a);
-      if (gpuLines) {
-        gpuLines.add(cx + ca * r0, cy + sa * r0, cx + ca * (r0 + l), cy + sa * (r0 + l),
-          S.lineWidth, S.globalAlpha, row, RMAX * .95);
-        continue;
-      }
       S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * (r0 + l), cy + sa * (r0 + l));
     }
   }
@@ -3077,21 +3072,14 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const alpha = Math.min(1, w.lum * Lr.lumK * (0.3 + 0.7 * Math.min(1, w.len * 1.8)) * C.beamBright * brtM * 0.75);
       if (alpha < 0.006) continue;
       const lwW = Lr.lw * w.lwK * C.beamWidth * (isLightStage() ? 1.15 : 1);
-      const paths = gpuLines ? null : [new Path2D(), new Path2D(), new Path2D()];
+      const paths = [new Path2D(), new Path2D(), new Path2D()];
       for (let k = 0; k < w.n; k++) {
         const a = a0 + (k + 0.5) * Lr.step, ca = Math.cos(a), sa = Math.sin(a);
         const edge = Math.sin(Math.PI * (k + 0.5) / w.n), b = edge < 0.38 ? 0 : edge < 0.72 ? 1 : 2;
         const pr = w.prof[k];
         const l = L * pr * (0.5 + 0.5 * Math.sqrt(edge)) * (0.92 + 0.08 * Math.sin(T * w.pf[k] + w.pp[k]));
         const solid = l * (Lr.solidK + 0.3 * pr * (1 - Lr.solidK));
-        if (gpuLines) {
-          const x = cx + ca * r0, y = cy + sa * r0, x1 = x + ca * solid, y1 = y + sa * solid;
-          gpuLines.add(x, y, x1, y1, lwW, alpha * EDGE_A[b], w.tint % 3, RMAX * .95);
-          if (b === 2 && w.lum > .85 && C.beamGlow > 0)
-            gpuLines.add(x, y, x1, y1, lwW * 2.4, alpha * .05 * C.beamGlow, w.tint % 3, RMAX * .95);
-        } else {
-          paths[b].moveTo(cx + ca * r0, cy + sa * r0); paths[b].lineTo(cx + ca * (r0 + solid), cy + sa * (r0 + solid));
-        }
+        paths[b].moveTo(cx + ca * r0, cy + sa * r0); paths[b].lineTo(cx + ca * (r0 + solid), cy + sa * (r0 + solid));
         if (!collect) continue;
         const tail = l - solid, da = alpha * EDGE_A[b];
         if (tail > 6) {
@@ -3101,7 +3089,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
         }
         if ((k + (T * 12 | 0)) % 4 === 0) collect.tip.push(ca, sa, l, da);
       }
-      if (gpuLines) continue;
       S.strokeStyle = GR['s' + (w.tint % 3)]; S.lineWidth = lwW;
       for (let b = 0; b < 3; b++) { S.globalAlpha = alpha * EDGE_A[b]; S.stroke(paths[b]); }
       if (w.lum > 0.85 && C.beamGlow > 0) { S.globalAlpha = Math.min(1, alpha * 0.05 * C.beamGlow); S.lineWidth = lwW * 2.4; S.stroke(paths[2]); }
@@ -3128,14 +3115,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
         const f = arr[i], a = arr[i + 1], r0 = Math.max(RO + 3, f.r - f.len), r1 = f.r;
         if (r1 <= r0) continue;
         const ca = Math.cos(a), sa = Math.sin(a);
-        if (gpuLines) {
-          gpuLines.add(cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1,
-            S.lineWidth, S.globalAlpha, 6 + f.tint, RMAX * .95);
-          continue;
-        }
         S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * r1, cy + sa * r1);
       }
-      if (!gpuLines) S.stroke();
+      S.stroke();
     }
     S.globalAlpha = 1;
   }
@@ -3146,33 +3128,24 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     drawStrands(strandLayers[4], col);
     drawStrands(strandLayers[3], null);
     const dash = 'rgb(' + curPal.dashRgb.join(',') + ')';
-    const dashStyle = packedLineColor(...curPal.dashRgb);
     S.strokeStyle = dash; S.lineWidth = ltStage ? 1.35 : 1.05;
     for (const lv of [0.35, 0.65, 1]) {
       S.globalAlpha = Math.min(1, lv * C.dashBright * (ltStage ? 0.86 : 1)); S.beginPath();
       const dp = col.dash;
       for (let i = 0; i < dp.length; i += 5) {
         const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
-        if (gpuLines) {
-          gpuLines.add(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2]),
-            cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]),
-            S.lineWidth, S.globalAlpha, dashStyle, 0);
-          continue;
-        }
         S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2]));
         S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
       }
-      if (!gpuLines) S.stroke();
+      S.stroke();
     }
     const tealTip = ltStage && !halo.modelColor;
     S.fillStyle = tealTip ? tsS.tealHex : dash;
-    const tipStyle = tealTip ? packedLineColor(...parseHexRgb(tsS.tealHex)) : dashStyle;
     for (let i = 0; i < col.tip.length; i += 4) {
       S.globalAlpha = Math.min(1, col.tip[i + 3] * (ltStage ? 0.95 : 1.2));
       const r = r0 + col.tip[i + 2];
       const x = cx + col.tip[i] * r, y = cy + col.tip[i + 1] * r;
-      if (gpuLines) gpuLines.add(x - .8, y, x + .8, y, 1.6, S.globalAlpha, tipStyle, 0);
-      else S.fillRect(x - .8, y - .8, 1.6, 1.6);
+      S.fillRect(x - .8, y - .8, 1.6, 1.6);
     }
     drawFlyers(true);
     S.strokeStyle = GR.s0;
@@ -3180,8 +3153,8 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
       const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)));
       S.globalAlpha = Math.min(1, e * C.flareBright * (ltStage ? 0.84 : 1)); S.lineWidth = ltStage ? 1.15 : 0.85;
-      radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.48, r0, L, f.seed, 0.4, 0);
-      if (!gpuLines) S.stroke();
+      radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.48, r0, L, f.seed, 0.4);
+      S.stroke();
     }
     S.globalAlpha = 1;
   }
@@ -3221,15 +3194,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const spectrum = A.enabled && A.spectrum && A.activity > .01;
     const maxTick = RB + 2;
     const spectrumArc = Math.asin(Math.min(1, H / (2 * R)));
-    const rimRgb = rimCol, style = packedLineColor(...rimRgb.split(',').map(Number));
-    const width = ltRg ? 1.25 : .85, alpha = ltRg ? .92 : Math.min(1, .78 * C.rimBright);
+    const rimRgb = ltRg && !halo.modelColor ? '5,8,15' : rimCol;
     function segment(ca, sa, start, end) {
-      if (gpuLines) {
-        gpuLines.add(cx + ca * start, cy + sa * start, cx + ca * end, cy + sa * end,
-          width, alpha, style, 0);
-      } else {
-        S.moveTo(ca * start, sa * start); S.lineTo(ca * end, sa * end);
-      }
+      S.moveTo(ca * start, sa * start); S.lineTo(ca * end, sa * end);
     }
     S.beginPath();
     tick(rimStep, (ca, sa, n, a) => {
@@ -3250,15 +3217,14 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       segment(ca, sa, R + 1.5, R + 1.5 + li);
       segment(ca, sa, RO - 1.5, RO - 1.5 - lo);
     });
-    tick(Math.PI / 180, (ca, sa) => segment(ca, sa, R - 2, R - 5));
-    tick(Math.PI / 720, (ca, sa, n) => {
-      segment(ca, sa, RO + 2, RO + 2 + (n % 20 === 0 ? 9 : n % 5 === 0 ? 5 : 2.5));
-    });
-    if (gpuLines) compositeLines();
-    else {
-      S.strokeStyle = 'rgba(' + rimRgb + ',' + alpha + ')';
-      S.lineWidth = width; S.stroke();
+    if (!ltRg) {
+      S.globalCompositeOperation = 'lighter';
+      S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.06 * C.rimBright)})`;
+      S.lineWidth = 2.2; S.stroke();
     }
+    S.globalCompositeOperation = 'source-over';
+    S.strokeStyle = `rgba(${rimRgb},${ltRg ? 0.92 : Math.min(1, 0.78 * C.rimBright)})`;
+    S.lineWidth = ltRg ? 1.25 : 0.85; S.stroke();
     // Cards retain the entire band width, above the spectrum.
     const effScale = cam.z * DPR;
     let slotBudget = 2;
@@ -3272,7 +3238,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
         if (slotBudget <= 0) continue;
         renderSlot(s); slotBudget--;
       }
-      const img = (effScale >= 2.15 || !s.cLo) ? s.c : s.cLo;
+      const img = (effScale >= 1.35 || !s.cLo) ? s.c : s.cLo;
       S.save(); S.rotate(A);
       const hh = s.hpx + 2;
       S.drawImage(img, R, -hh / 2, band, hh);
@@ -3388,15 +3354,14 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const lbl = document.getElementById('lblStageBlur');
       if (rng && document.activeElement !== rng && forceUi) rng.value = String(baseBlur);
       if (lbl) {
-        lbl.textContent = (liveBlur < 0.05 && baseBlur > 0)
+        setText(lbl, (liveBlur < 0.05 && baseBlur > 0)
           ? `清晰 · ${cam.z.toFixed(1)}×`
-          : `${liveBlur.toFixed(1)}px · ${cam.z.toFixed(1)}×`;
+          : `${liveBlur.toFixed(1)}px · ${cam.z.toFixed(1)}×`);
       }
     }
   }
 
   function drawStage(dt, elapsed) {
-    gpuLines = lines?.supported ? lines : null;
     window.__haloAudio.update(elapsed);
     // Smooth 600ms RGB tint lerp
     syncDesiredRgb();
@@ -3546,8 +3511,8 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     }
     G.restore(); S.restore();
 
-    // A tinted Canvas fallback also bounds overlapping bursts by their ink.
-    S.globalCompositeOperation = !gpuLines && curPal.chroma > 0 ? 'source-over' : beamOp;
+    // Keep chromatic bursts from adding up to white.
+    S.globalCompositeOperation = ltStage || curPal.chroma > 0 ? 'source-over' : 'lighter';
     S.drawImage(laneC, -lanePad, -lanePad, W + 2 * lanePad, H + 2 * lanePad);
     if (C.atmos > 0) {
       const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7);
@@ -3561,15 +3526,14 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const e = Math.min(1, h.age / 0.12) * (h.age > h.life ? Math.max(0, 1 - (h.age - h.life) / 0.6) : 1);
       if (e <= 0.01) continue;
       S.strokeStyle = GR['h' + (h.tint % 3)]; S.globalAlpha = Math.min(1, h.alpha * e * 0.55 * C.hazeBright); S.lineWidth = 0.55;
-      radialLines(h.a + ringRot - h.w / 2, h.a + ringRot + h.w / 2, OSTEP * 0.6, r0, h.cur * span, h.seed, 0.45, 3 + h.tint % 3);
-      if (!gpuLines) S.stroke();
+      radialLines(h.a + ringRot - h.w / 2, h.a + ringRot + h.w / 2, OSTEP * 0.6, r0, h.cur * span, h.seed, 0.45);
+      S.stroke();
     }
     drawStrands(strandLayers[0], null);
     drawStrands(strandLayers[1], null);
     drawFlyers(false);
 
     drawOuterNear(r0, tsS, ltStage);
-    compositeLines();
     drawRing(dt);
 
     // 2-stage low-res glow pyramid (dark mode only; eye-care mode avoids bright bloom haze)
@@ -3661,11 +3625,11 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const hitPct = (today.cacheHitRatio != null ? today.cacheHitRatio : 90.3);
 
     // 1. Top 5 Desensitized Performance KPIs (Zero daily volume / order count leak!)
-    document.getElementById('k0').textContent = okRateNum.toFixed(1) + '%';
-    document.getElementById('k1').textContent = avgTps + ' t/s';
-    document.getElementById('k2').textContent = peakTps + ' t/s';
-    document.getElementById('k3').textContent = hitPct + '%';
-    document.getElementById('k4').textContent = '4 / 4 正常';
+    setText(document.getElementById('k0'), okRateNum.toFixed(1) + '%');
+    setText(document.getElementById('k1'), avgTps + ' t/s');
+    setText(document.getElementById('k2'), peakTps + ' t/s');
+    setText(document.getElementById('k3'), hitPct + '%');
+    setText(document.getElementById('k4'), '4 / 4 正常');
 
     const segs = document.querySelectorAll('.kpi .seg i');
     const widths = [
@@ -3678,13 +3642,13 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     segs.forEach((seg, idx) => { if (widths[idx] != null) seg.style.width = Math.round(widths[idx]) + '%'; });
 
     // 2. Stage Bottom-Right Summary & Desensitized Leader-Line Callout (Zero daily throughput leak!)
-    document.getElementById('stBig').textContent = `全线服务正常 · 多模型智能调度 · 缓存命中 ${hitPct}%`;
-    document.getElementById('stSm').textContent = `均值 ${avgTps} tok/s · 峰值 ${peakTps} tok/s · 原生流式低延迟直连`;
+    setText(document.getElementById('stBig'), `全线服务正常 · 多模型智能调度 · 缓存命中 ${hitPct}%`);
+    setText(document.getElementById('stSm'), `均值 ${avgTps} tok/s · 峰值 ${peakTps} tok/s · 原生流式低延迟直连`);
 
     if (latest) {
       const stOk = (latest.status || 200) < 400;
-      document.getElementById('chkK').textContent = `GATEWAY · ${shortModel(latest.model).toUpperCase()} · ${stOk ? 'ONLINE' : 'FAILOVER'}`;
-      document.getElementById('chkV').textContent = `均值 ${avgTps} t/s · 峰值 ${peakTps} t/s · 缓存命中 ${hitPct}%`;
+      setText(document.getElementById('chkK'), `GATEWAY · ${shortModel(latest.model).toUpperCase()} · ${stOk ? 'ONLINE' : 'FAILOVER'}`);
+      setText(document.getElementById('chkV'), `均值 ${avgTps} t/s · 峰值 ${peakTps} t/s · 缓存命中 ${hitPct}%`);
       halo.modelFamily = detectFamily(latest.model);
     }
 
@@ -3692,11 +3656,11 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     const feedEl = document.getElementById('feed');
     const rowPx = Math.max(17, (parseFloat(getComputedStyle(feedEl).fontSize) || 13) * 1.44 + 2);
     const maxRows = clamp(Math.floor((feedEl.clientHeight || 152) / rowPx), 5, 11);
-    feedEl.innerHTML = feedPool.slice(-maxRows).map(item => {
+    setPanelHtml(feedEl, feedPool.slice(-maxRows).map(item => {
       const st = item.status || 200;
       const ok = st >= 200 && st < 300;
       return `<div><span class="n">${esc(item.timeStr)}</span><span class="vb ${ok ? 'read' : 'qa'}">${esc(st)}</span>${esc(shortModel(item.model))} · 输入 ${fmtTokens(item.in)} / 输出 ${fmtTokens(item.out)}</div>`;
-    }).join('');
+    }).join(''));
 
     // 4. Panel #3: Desensitized 9-Line Station Telemetry (#code)
     renderPanel3Desensitized(data);
@@ -3708,7 +3672,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const active = Number(m.share) > 0 || Number(m.requests) > 0;
       rHtml += `<span class="nm">${esc(shortModel(m.name))}</span><span><span class="chip ${active ? 'on' : 'done'}">${active ? 'ONLINE' : 'STANDBY'}</span></span><span><span class="chip done">READY</span></span><span><span class="chip ${cls}">${m.share}%</span></span>`;
     });
-    document.getElementById('routes').innerHTML = rHtml;
+    setPanelHtml(document.getElementById('routes'), rHtml);
 
     // 6. Panel #7: Recent 12 Calls & Output Speed Bars (#agents) — use valid non-zero requests
     const recent12 = feedPool.slice(-12).reverse();
@@ -3721,10 +3685,10 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       const tsA = getTS(), ltP = tsA.isLight;
       const emptyCell = ltP ? tsA.emptyCell : '#1d1f24';
       const col = !ok ? (ltP ? tsA.pinkHex : '#f0a6c6') : (idx === 0 ? (ltP ? tsA.pinkHex : '#f0a6c6') : (ltP ? tsA.tealHex : '#98e0cf'));
-      row.children[0].textContent = String(item.timeStr || '00:00:00').slice(3);
-      row.children[1].textContent = String(item.agent || 'api').slice(0, 6);
+      setText(row.children[0], String(item.timeStr || '00:00:00').slice(3));
+      setText(row.children[1], String(item.agent || 'api').slice(0, 6));
       for (let k = 0; k < 6; k++) cells[k].style.background = k < lv ? col : emptyCell;
-      row.children[3].textContent = item.tokPerSec > 0 ? Math.round(item.tokPerSec) + 't/s' : fmtMs(item.ms);
+      setText(row.children[3], item.tokPerSec > 0 ? Math.round(item.tokPerSec) + 't/s' : fmtMs(item.ms));
       row.children[3].className = 'st' + (idx === 0 ? ' w' : '');
     });
 
@@ -3758,7 +3722,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
     const opt9 = P3_LINE9_OPTIONS[p3Line9Mode % P3_LINE9_OPTIONS.length];
     const bEl = document.getElementById('btnP3Mode');
-    if (bEl) bEl.textContent = opt9.btn;
+    if (bEl) setText(bEl, opt9.btn);
 
     // 方案 ① 定制终稿文案 + 脱敏 009 行
     const lines = [
@@ -3773,9 +3737,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       [opt9.key, opt9.val()]
     ];
 
-    document.getElementById('code').innerHTML = lines.map((p, idx) =>
+    setPanelHtml(document.getElementById('code'), lines.map((p, idx) =>
       `<div><span class="ln">${String(idx + 1).padStart(3, '0')}</span><span class="op">${esc(p[0])} = </span><span class="fn">${esc(p[1])}</span></div>`
-    ).join('');
+    ).join(''));
   }
 
   function fireHaloPulse(latest) {
@@ -3809,6 +3773,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     refreshLiveSlots(2, 0.9);
   }
 
+  let advGrid, gridW, gridH;
   function drawAdv(dt) {
     const ctx = cAdv.x, w = cAdv.w, h = cAdv.h;
     if (!ctx || w < 4 || h < 4) return;
@@ -3843,7 +3808,12 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     ctx.fillStyle = ltAdv ? (isBurst ? tsAdv.panelBurstFade : tsAdv.panelFade) : (isBurst ? 'rgba(14,15,18,0.17)' : 'rgba(14,15,18,0.23)');
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = ltAdv ? tsAdv.panelGridDot : 'rgba(120,125,135,0.22)';
-    for (let gx = 6; gx < w; gx += 14) for (let gy = 6; gy < h; gy += 14) ctx.fillRect(gx, gy, 1, 1);
+    if (!advGrid || gridW !== w || gridH !== h) {
+      gridW = w; gridH = h;
+      advGrid = new Path2D();
+      for (let gx = 6; gx < w; gx += 14) for (let gy = 6; gy < h; gy += 14) advGrid.rect(gx, gy, 1, 1);
+    }
+    ctx.fill(advGrid);
 
     const groups = { cache: [], in: [], out: [] };
     const step = 22 * spMult * dt, tail = 2.4 + spMult * 2.8;
@@ -3869,7 +3839,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     }
     const btns = document.querySelectorAll('#advBtns span');
     const idx = isBurst ? 2 : isActive ? 1 : 0;
-    btns[2].textContent = isErr ? '异常 ERR' : '高峰 BURST';
+    setText(btns[2], isErr ? '异常 ERR' : '高峰 BURST');
     btns.forEach((b, i) => {
       b.classList.toggle('on', i === idx);
       b.classList.toggle('active', i === 1 && idx === 1);
@@ -4071,13 +4041,13 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     if (fetched) {
       liveConnected = true;
       dot.classList.remove('sim');
-      txt.textContent = '全线服务正常 · 实时状态同步中';
+      setText(txt, '全线服务正常 · 实时状态同步中');
       const isNewCall = lastSeq !== null && fetched.seq > lastSeq;
       lastSeq = fetched.seq;
       applyTelemetrySnapshot(fetched, isNewCall);
     } else if (!lastSnapshot) {
       dot.classList.add('sim');
-      txt.textContent = '全线服务正常 · 实时监控在线';
+      setText(txt, '全线服务正常 · 实时监控在线');
       applyTelemetrySnapshot(createFallbackSnapshot(), false);
     }
     inFlight = false;
@@ -4140,7 +4110,6 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
     RO = R + Math.max(92 * stageScale, Math.min(242 * stageScale, H * 0.30, W * 0.132)) * C.ringWidth;
     // On portrait screens the cabin fills the width. Keep the arc in the exposed strip.
     if (W <= 740 && H > W) cx = W * .44 - Math.sqrt(R * R - Math.pow(H * .42, 2));
-    lines?.resize(stage.width, stage.height);
     manualCam.setGeometry({ W, H, cx, cy, R, RO });
     lanePad = Math.ceil(Math.max(W * .16, H * .11)) + 4;
     RMAX = Math.hypot(W - cx + W * .16, H * .61) + 60;
@@ -4169,7 +4138,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   function resizeAll() {
     const r = stage.getBoundingClientRect();
     if (r.width < 20 || r.height < 20) return;
-    DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
     resizeStage(); resizePanels(); ready = true;
     if (!started) { started = true; last = performance.now(); requestAnimationFrame(frame); }
   }
@@ -4208,7 +4177,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
   function restoreHackerTexts(root) {
     if (!root) return;
     root.querySelectorAll('[data-hacker-txt]').forEach(el => {
-      if (el.dataset.origTxt != null) el.textContent = el.dataset.origTxt;
+      if (el.dataset.origTxt != null) setText(el, el.dataset.origTxt);
     });
   }
 
@@ -4222,6 +4191,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
 
     if (hackerRaf) {
       cancelAnimationFrame(hackerRaf);
+      stack.style.height = '';
       hackerRaf = 0;
     }
     restoreHackerTexts(paneHome);
@@ -4248,6 +4218,9 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       if (el.dataset.origTxt == null) el.dataset.origTxt = el.textContent;
     });
 
+    // Scrambled glyphs can wrap differently until the original text returns.
+    const zoom = stack.currentCSSZoom || Number(getComputedStyle(dock).zoom) || 1;
+    stack.style.height = (stack.getBoundingClientRect().height / zoom) + 'px';
     const stackRect = fxC.getBoundingClientRect();
     const cw = Math.max(1, stackRect.width);
     const ch = Math.max(1, stackRect.height);
@@ -4365,14 +4338,14 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
           const orig = el.dataset.origTxt || '';
           const lockCount = Math.floor(orig.length * clamp(globalRawP * 1.22, 0, 1));
           if (lockCount >= orig.length) {
-            el.textContent = orig;
+            setText(el, orig);
           } else {
             let out = orig.slice(0, lockCount);
             for (let k = lockCount; k < orig.length; k++) {
               const ch0 = orig[k];
               out += (ch0 === ' ' || ch0 === '·') ? ch0 : HACKER_GLYPHS[(rnd() * HACKER_GLYPHS.length) | 0];
             }
-            el.textContent = out;
+            setText(el, out);
           }
         });
 
@@ -4437,6 +4410,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
         inPane.style.visibility = '';
         inMods.forEach(m => { m.el.style.clipPath = ''; });
         restoreHackerTexts(inPane);
+        stack.style.height = '';
       }
     }
 
@@ -4500,7 +4474,7 @@ body:not([data-theme="dark"]) #v1RightDock .is-dissolving [data-hmod] {
       uiState.customBlur = parseFloat(e.target.value) || 0;
       applyStageBlur();
       const lbl = document.getElementById('lblStageBlur');
-      if (lbl && cam.z > 1.35) lbl.textContent = `远景${uiState.customBlur.toFixed(1)}px`;
+      if (lbl && cam.z > 1.35) setText(lbl, `远景${uiState.customBlur.toFixed(1)}px`);
     });
     rngStageBlur.addEventListener('dblclick', () => {
       uiState.customBlur = null;
