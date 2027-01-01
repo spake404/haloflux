@@ -163,7 +163,7 @@
         retry = setTimeout(() => open(url), 10000);
       };
     }
-    port.onmessage = async ({ data, ports }) => {
+    port.onmessage = async ({ data }) => {
       if (data.wheel) {
         clearTimeout(retry);
         source?.close();
@@ -174,12 +174,11 @@
       const timer = setTimeout(() => controller.abort(), 3000);
       try {
         const res = await fetch(data.stats, { cache: 'no-store', signal: controller.signal });
-        ports[0].postMessage(res.ok ? await res.json() : null);
+        port.postMessage({ id: data.id, data: res.ok ? await res.json() : null });
       } catch {
-        ports[0].postMessage(null);
+        port.postMessage({ id: data.id, data: null });
       } finally {
         clearTimeout(timer);
-        ports[0].close();
       }
     };
   }
@@ -199,13 +198,30 @@
     }
   }
   const network = createNetwork();
+  let statsReqId = 0;
+  const pendingStats = new Map();
   network.onmessage = e => {
-    if (!window.__wpPaused) window.__haloCamWheel?.(e.data);
+    const msg = e.data;
+    if (typeof msg === 'number') {
+      if (!window.__wpPaused) window.__haloCamWheel?.(msg);
+      return;
+    }
+    if (msg && typeof msg === 'object' && 'id' in msg) {
+      const entry = pendingStats.get(msg.id);
+      if (entry) {
+        pendingStats.delete(msg.id);
+        clearTimeout(entry.timer);
+        entry.resolve(msg.data);
+      }
+    }
   };
   window.__haloFetchStats = url => new Promise(resolve => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = e => { port1.close(); resolve(e.data); };
-    network.postMessage({ stats: url }, [port2]);
+    const id = ++statsReqId;
+    const timer = setTimeout(() => {
+      if (pendingStats.delete(id)) resolve(null);
+    }, 4500);
+    pendingStats.set(id, { resolve, timer });
+    network.postMessage({ stats: url, id });
   });
 
   let wheelUrl;

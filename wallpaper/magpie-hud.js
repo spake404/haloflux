@@ -245,6 +245,7 @@
 
   let timer = null;
   let lastSeq = null;
+  let lastRenderSig = '';
   let inFlight = false;
   let lastSnapshot = null;
   let origCaptured = false;
@@ -345,16 +346,20 @@
       if (orig.panelCaps[idx] != null) el.textContent = orig.panelCaps[idx];
     });
     const advOrig = ['ADVECT', 'PROJECT', 'RENDER'];
+    lastAdvTabSig = '';
     document.querySelectorAll('#advBtns span').forEach((el, idx) => {
       if (advOrig[idx]) el.textContent = advOrig[idx];
       el.classList.remove('active', 'burst');
     });
   }
 
-  function renderSnapshot(data) {
+  function renderSnapshot(data, force) {
     lastSnapshot = data;
-    const t = dict();
     const today = data.today || {};
+    const sig = `${data.seq ?? ''}|${data.updatedAt ?? ''}|${today.requests ?? 0}|${today.total ?? 0}|${config.lang}|${config.trafficMinutes}|${config.matrixHours}|${data.matrixRangeLabel ?? ''}`;
+    if (!force && sig === lastRenderSig) return;
+    lastRenderSig = sig;
+    const t = dict();
     const latest = data.latest;
     const models = Array.isArray(data.models) ? data.models : [];
     const recent = Array.isArray(data.recent) ? data.recent : [];
@@ -606,6 +611,7 @@
       window.__magpieActive = false;
       lastSnapshot = null;
       lastSeq = null;
+      lastRenderSig = '';
       restoreOriginals();
       pushHaloTelemetry(null);
       return;
@@ -655,7 +661,7 @@
       const uiChanged = pollChanged || prevLang !== config.lang;
 
       if (config.enabled && lastSnapshot) {
-        if (uiChanged) renderSnapshot(lastSnapshot);
+        if (uiChanged) renderSnapshot(lastSnapshot, true);
         pushHaloTelemetry(lastSnapshot);
       } else {
         pushHaloTelemetry(null);
@@ -740,10 +746,12 @@
     }));
   }
 
+  let advTabBtns = null;
+  let lastAdvTabSig = '';
   function syncAdvTabs() {
-    const btns = document.querySelectorAll('#advBtns span');
+    if (!advTabBtns || advTabBtns.length < 3) advTabBtns = document.querySelectorAll('#advBtns span');
+    const btns = advTabBtns;
     if (btns.length < 3) return;
-    const t = dict();
     const latest = lastSnapshot && lastSnapshot.latest;
     const ageSec = latest && latest.t ? (Date.now() - new Date(latest.t).getTime()) / 1000 : 9999;
     const isErr = !!(latest && latest.status >= 400 && ageSec < 45);
@@ -754,6 +762,10 @@
     const isActive = !isBurst && ageSec < 45;
 
     const activeIdx = isBurst ? 2 : isActive ? 1 : 0;
+    const sig = `${config.lang}|${activeIdx}|${isErr ? 1 : 0}`;
+    if (sig === lastAdvTabSig) return;
+    lastAdvTabSig = sig;
+    const t = dict();
     btns[0].textContent = t.advTabs[0];
     btns[1].textContent = t.advTabs[1];
     btns[2].textContent = isErr ? t.advErrTab : t.advTabs[2];

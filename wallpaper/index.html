@@ -466,7 +466,7 @@ function refreshLiveSlots(count, flashAmt) {
   const pool = visible.length ? visible : slots;
   for (let i = 0; i < count; i++) {
     const s = pool[(halo.liveSlotCursor++) % pool.length];
-    s.c = null;
+    s.dirty = true;
     s.live = true;
     if (flashAmt) s.flash = Math.max(s.flash, flashAmt);
   }
@@ -509,6 +509,7 @@ function updateBeat(dt) {
 function onOuterNativeBeat() {
   // outer: travelling wave + random wedge hits
   const dir = rnd() < 0.5 ? 1 : -1, big = outerBeatN % 8 === 0;
+  if (pulses.length >= 64) pulses.shift();
   pulses.push({ c: dir > 0 ? -thS - 0.15 : thS + 0.15, v: dir * rr(0.7, 1.6) * (big ? 0.7 : 1), w: big ? rr(0.25, 0.4) : rr(0.05, 0.16), amp: big ? 1 : rr(0.45, 0.9), life: rr(1.2, 2.0), L: 0 });
   pulses.forEach(p => p.L || (p.L = p.life));
   onBeatOuter();
@@ -524,8 +525,8 @@ function onBeat(strength = 1) {
   layerEnv[(rnd() * 3) | 0] = kick;
   if (beatN % 4 === 0) layerEnv = layerEnv.map(() => kick * rr(0.6, 1));
   // ring cards (when Magpie is live, slots refresh incrementally on real requests)
-  if (!halo.active) {
-    for (let i = 0; i < Math.round(6 * C.dataFlicker); i++) pick(slots).c = null;
+  if (!halo.active && slots.length) {
+    for (let i = 0; i < Math.round(6 * C.dataFlicker); i++) pick(slots).dirty = true;
     for (let i = 0; i < Math.round(2 * C.dataFlicker); i++) pick(slots).flash = rr(0.35, 0.7);
   }
 }
@@ -616,6 +617,24 @@ function camTk(ctx, d, k) {
 const toScreen = (x, y) => ({ x: (x - cam.x) * cam.z + W / 2, y: (y - cam.y) * cam.z + H / 2 });
 
 /* ---------- setup ---------- */
+function releaseCanvas(c) {
+  if (!c) return null;
+  try { c.width = 0; c.height = 0; } catch (e) {}
+  return null;
+}
+function ensureCanvas(c, w, h, d) {
+  const pw = Math.max(1, Math.ceil(w * d)), ph = Math.max(1, Math.ceil(h * d));
+  if (!c || c.width !== pw || c.height !== ph) {
+    releaseCanvas(c);
+    c = document.createElement('canvas');
+    c.width = pw; c.height = ph;
+    c.x = c.getContext('2d');
+  }
+  c.x.setTransform(1, 0, 0, 1, 0, 0);
+  c.x.clearRect(0, 0, pw, ph);
+  c.x.setTransform(d, 0, 0, d, 0, 0);
+  return c;
+}
 function mkd(w, h, d) {
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.ceil(w * d)); c.height = Math.max(1, Math.ceil(h * d));
@@ -624,7 +643,7 @@ function mkd(w, h, d) {
 function resizeStage() {
   const r = stage.getBoundingClientRect();
   W = r.width; H = r.height;
-  stage.width = W * DPR; stage.height = H * DPR;
+  stage.width = Math.max(1, Math.round(W * DPR)); stage.height = Math.max(1, Math.round(H * DPR));
   const stageScale = Number(getComputedStyle(document.querySelector('header')).zoom) || 1;
   const designWidth = Math.min(W, 2560 * stageScale);
   cx = designWidth * 0.07; cy = H * 0.5;
@@ -637,13 +656,12 @@ function resizeStage() {
   const padY = Math.max(80, H * 0.16);
   thV = Math.asin(Math.min(1, (H / 2 + padY) / R));
   thS = Math.asin(Math.min(1, (H / 2 + padY * 0.85) / RO));
+  gradCache.ringShadowKey = gradCache.atmosKey = gradCache.vignetteKey = '';
   buildWeb(); buildLanes(); buildCards(); buildOuter();
-  trailC = mkd(2 * R + 4, 2 * R + 4, Math.min(DPR, 1));
-  farC = document.createElement('canvas'); farC.width = Math.ceil(W * FS); farC.height = Math.ceil(H * FS); farC.x = farC.getContext('2d');
-  glowC = document.createElement('canvas');
-  glowC.width = Math.max(1, Math.ceil(W / GS)); glowC.height = Math.max(1, Math.ceil(H / GS)); glowC.x = glowC.getContext('2d');
-  glowBlurC = document.createElement('canvas');
-  glowBlurC.width = Math.max(1, Math.ceil(glowC.width / 2)); glowBlurC.height = Math.max(1, Math.ceil(glowC.height / 2)); glowBlurC.x = glowBlurC.getContext('2d');
+  trailC = ensureCanvas(trailC, 2 * R + 4, 2 * R + 4, Math.min(DPR, 1));
+  farC = ensureCanvas(farC, Math.ceil(W * FS), Math.ceil(H * FS), 1);
+  glowC = ensureCanvas(glowC, Math.max(1, Math.ceil(W / GS)), Math.max(1, Math.ceil(H / GS)), 1);
+  glowBlurC = ensureCanvas(glowBlurC, Math.max(1, Math.ceil(glowC.width / 2)), Math.max(1, Math.ceil(glowC.height / 2)), 1);
   runners = []; for (let i = 0; i < C.runnerCount; i++) runners.push(newRunner(true));
   comets = []; pulses = [];
   buildShots();
@@ -652,8 +670,9 @@ function resizeStage() {
 /* ---------- inner web ---------- */
 function buildWeb() {
   const size = 2 * R + 4, d = Math.min(DPR, 1);
-  webBase = mkd(size, size, d);
-  webLayers = [0, 1, 2].map(() => mkd(size, size, d));
+  webBase = ensureCanvas(webBase, size, size, d);
+  for (let i = 0; i < 3; i++) webLayers[i] = ensureCanvas(webLayers[i], size, size, d);
+  webLayers.length = 3;
   const all = [webBase, ...webLayers];
   all.forEach(c => c.x.translate(R + 2, R + 2));
   const b = webBase.x;
@@ -697,12 +716,17 @@ function buildWeb() {
   }
   all.forEach(c => c.x.restore());
   if (HAS_FILTER && C.webBlur > 0) {
+    const orig = document.createElement('canvas');
+    orig.width = webBase.width; orig.height = webBase.height;
+    const ox = orig.getContext('2d');
     all.forEach((c, i) => {
-      const orig = document.createElement('canvas'); orig.width = c.width; orig.height = c.height; orig.getContext('2d').drawImage(c, 0, 0);
+      ox.clearRect(0, 0, orig.width, orig.height);
+      ox.drawImage(c, 0, 0);
       const x = c.x; x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height);
       x.filter = `blur(${(i ? 0.5 : 1) * C.webBlur * d}px)`; x.drawImage(orig, 0, 0); x.filter = 'none';
       x.globalAlpha = Math.max(0.15, 1 - C.webBlur * 0.3); x.drawImage(orig, 0, 0); x.restore();
     });
+    releaseCanvas(orig);
   }
 }
 const qpt = (cv, t) => {
@@ -724,6 +748,7 @@ function newRunner(init) {
 
 /* ---------- comets: short bright bundles sweeping with ease-in-out ---------- */
 function spawnComet() {
+  if (window.__wpPaused || !ready || comets.length >= 120) return;
   const lines = [], n = Math.max(2, Math.round((8 + (rnd() * 12 | 0)) * C.cometLines));
   if (rnd() < 0.6) {
     // concentric arc bundle hugging the ring
@@ -826,6 +851,7 @@ function buildOuterGradients(lanesReady = false) {
   });
 }
 function spawnHaze(init) {
+  if (!init && hazes.length >= 120) return;
   const k = rnd();
   hazes.push({
     a: rr(-thS, thS) - ringRot, w: rnd() < 0.7 ? rr(0.015, 0.07) : rr(0.08, 0.18),
@@ -834,13 +860,14 @@ function spawnHaze(init) {
   });
 }
 function spawnFlare(a) {
+  if (flares.length >= 120) return;
   flares.push({ a: a == null ? rr(-thS, thS) * 0.95 - ringRot : a, w: rr(0.006, 0.04), len: rr(18, 110), age: 0, life: rr(0.2, 0.55), alpha: rr(0.6, 1) });
 }
 function buildLanes() {
   const pal = activeHaloPalette();
   const laneCol = pal ? pal.lane : '210,205,235';
   lanePad = Math.ceil(Math.max(W, H) * 0.18);
-  laneC = mkd(W + lanePad * 2, H + lanePad * 2, DPR);
+  laneC = ensureCanvas(laneC, W + lanePad * 2, H + lanePad * 2, DPR);
   const x = laneC.x;
   x.translate(lanePad, lanePad);
   for (let i = 0; i < 700; i++) {
@@ -901,6 +928,18 @@ function hazeEnv(h) {
   return a * o * (0.85 + 0.15 * Math.sin(h.age * 30));      // slight flicker
 }
 const EDGE_A = [0.28, 0.62, 1];
+const strandSegs = [[], [], []];
+const runnerSegsW = [], runnerSegsP = [];
+const gradCache = { ringShadow: null, ringShadowKey: '', atmos: null, atmosKey: '', vignette: null, vignetteKey: '' };
+function strokeSegs(ctx, arr) {
+  if (!arr.length) return;
+  ctx.beginPath();
+  for (let i = 0; i < arr.length; i += 4) {
+    ctx.moveTo(arr[i], arr[i + 1]);
+    ctx.lineTo(arr[i + 2], arr[i + 3]);
+  }
+  ctx.stroke();
+}
 function drawStrands(Lr, collect) {
   const span = RMAX - RO - 20, r0 = RO + 3, rot = ringRot * Lr.rotK + Lr.off;
   const lenM = halo.active ? (0.78 + halo.load * 0.28 + halo.burst * 0.34) : 1;
@@ -916,14 +955,14 @@ function drawStrands(Lr, collect) {
     const alpha = Math.min(1, w.lum * Lr.lumK * (0.3 + 0.7 * Math.min(1, w.len * 1.8)) * C.beamBright * brtM * (Lr.dyn === 'bounce' ? C.beamBounce : 1));
     if (alpha < 0.005) continue;
     const lwW = Lr.lw * w.lwK * C.beamWidth;
-    const paths = [new Path2D(), new Path2D(), new Path2D()];
+    strandSegs[0].length = 0; strandSegs[1].length = 0; strandSegs[2].length = 0;
     for (let k = 0; k < w.n; k++) {
       const a = a0 + (k + 0.5) * Lr.step, ca = Math.cos(a), sa = Math.sin(a);
       const edge = Math.sin(Math.PI * (k + 0.5) / w.n), b = edge < 0.38 ? 0 : edge < 0.72 ? 1 : 2;
       const pr = w.prof[k];
       const l = L * pr * (0.5 + 0.5 * Math.sqrt(edge)) * (0.92 + 0.08 * Math.sin(T * w.pf[k] + w.pp[k]));
       const solid = l * (Lr.solidK + 0.3 * pr * (1 - Lr.solidK));
-      paths[b].moveTo(cx + ca * r0, cy + sa * r0); paths[b].lineTo(cx + ca * (r0 + solid), cy + sa * (r0 + solid));
+      strandSegs[b].push(cx + ca * r0, cy + sa * r0, cx + ca * (r0 + solid), cy + sa * (r0 + solid));
       if (!collect) continue;
       const tail = l - solid, da = alpha * EDGE_A[b];
       if (tail > 6) for (let d = 0; d < 2; d++) {
@@ -934,8 +973,8 @@ function drawStrands(Lr, collect) {
       if ((k + (T * 12 | 0)) % 4 === 0) collect.tip.push(ca, sa, l, da);
     }
     S.strokeStyle = GR['s' + w.tint]; S.lineWidth = lwW;
-    for (let b = 0; b < 3; b++) { S.globalAlpha = alpha * EDGE_A[b]; S.stroke(paths[b]); }
-    if (w.lum > 0.85 && C.beamGlow > 0) { S.globalAlpha = Math.min(1, alpha * 0.06 * C.beamGlow * glwM); S.lineWidth = lwW * 2.5; S.stroke(paths[2]); }
+    for (let b = 0; b < 3; b++) { S.globalAlpha = alpha * EDGE_A[b]; strokeSegs(S, strandSegs[b]); }
+    if (w.lum > 0.85 && C.beamGlow > 0) { S.globalAlpha = Math.min(1, alpha * 0.06 * C.beamGlow * glwM); S.lineWidth = lwW * 2.5; strokeSegs(S, strandSegs[2]); }
   }
 }
 const hash = x => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };
@@ -961,6 +1000,7 @@ function newFlyer(init) {
   };
 }
 function spawnFlyBurst() {
+  if (window.__wpPaused || !ready || flyers.length >= 4500) return;
   const a = rr(-thS, thS) * 0.95, n = Math.max(1, Math.round((14 + (rnd() * 30 | 0)) * C.burstSize)), spread = rr(0.01, 0.045);
   const sp = rr(450, 1150), len = rr(70, 320), r0 = RO + rr(0, 8), tint = rnd() < 0.3 ? 1 : 0, lv = rnd() < 0.45 ? 2 : 1;
   for (let i = 0; i < n; i++) {
@@ -1130,15 +1170,61 @@ function updateRing(dt) {
   if (rot.t < rot.dur) { rot.t += dt; ringRot = rot.from + (rot.to - rot.from) * rot.ease(Math.min(1, rot.t / rot.dur)); }
   else { rot.hold -= dt; ringRot += drift * dt; }
 }
+let slotAtlasHi = [], slotAtlasLo = [];
+function packSlotAtlas(slotList, isLo) {
+  const PAD = 4, MAX_W = 4096, MAX_H = 4096;
+  const pages = [];
+  let page = null;
+  const openPage = () => {
+    page = { cols: [], curX: 0, curY: 0, colW: 0, usedW: 0, usedH: 0 };
+    pages.push(page);
+  };
+  openPage();
+  for (const s of slotList) {
+    const w = isLo ? s.lw : s.hw, h = isLo ? s.lh : s.hh;
+    if (page.curY + h > MAX_H) {
+      page.curX += page.colW + PAD;
+      page.curY = 0;
+      page.colW = 0;
+      if (page.curX + w > MAX_W) openPage();
+    }
+    const x = page.curX, y = page.curY;
+    page.curY += h + PAD;
+    if (w > page.colW) page.colW = w;
+    if (x + w > page.usedW) page.usedW = x + w;
+    if (y + h > page.usedH) page.usedH = y + h;
+    if (isLo) { s.loPage = pages.length - 1; s.lx = x; s.ly = y; }
+    else { s.hiPage = pages.length - 1; s.hx = x; s.hy = y; }
+  }
+  return pages.map(p => {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, p.usedW);
+    c.height = Math.max(1, p.usedH);
+    c.x = c.getContext('2d');
+    return c;
+  });
+}
 function buildCards() {
+  for (const c of slotAtlasHi) releaseCanvas(c);
+  for (const c of slotAtlasLo) releaseCanvas(c);
+  slotAtlasHi = []; slotAtlasLo = [];
   slots = [];
-  const band = RO - R, mid = R + band * 0.42;
+  const band = RO - R, mid = R + band * 0.42, sc = RING_HI;
+  const hw = Math.max(1, Math.ceil(band * sc));
+  const lw = Math.max(1, Math.ceil(hw / 2));
   let a = 0;
   while (a < TAU - 0.03) {
     const hpx = rr(16, 62), da = hpx / mid, gap = rr(3, 9) / mid;
-    slots.push({ a: a + da / 2, da, hpx, c: null, flash: 0 });
+    const hh = Math.max(1, Math.ceil((hpx + 2) * sc));
+    const lh = Math.max(1, Math.ceil(hh / 2));
+    slots.push({
+      a: a + da / 2, da, hpx, flash: 0, ready: false, dirty: true, live: false,
+      hw, hh, lw, lh, hiPage: 0, hx: 0, hy: 0, loPage: 0, lx: 0, ly: 0
+    });
     a += da + gap;
   }
+  slotAtlasHi = packSlotAtlas(slots, false);
+  slotAtlasLo = packSlotAtlas(slots, true);
   Object.assign(rot, { from: 0, to: 0, t: 1, dur: 1, hold: 0 });
 }
 const TINTS = [[232, 234, 240], [232, 234, 240], [232, 234, 240], [232, 234, 240], [232, 234, 240], [232, 234, 240], [196, 184, 246], [196, 184, 246], [168, 222, 214], [206, 212, 150]];
@@ -1365,10 +1451,17 @@ const LIVE_BLOCKS = {
 };
 const LIVE_NAMES = ['models', 'traffic', 'latest'];
 function renderSlot(s) {
+  const hiC = slotAtlasHi[s.hiPage], loC = slotAtlasLo[s.loPage];
+  if (!hiC || !loC) return;
   const band = RO - R, h = s.hpx, sc = RING_HI;
-  const c = document.createElement('canvas');
-  c.width = Math.ceil(band * sc); c.height = Math.ceil((h + 2) * sc);
-  const x = c.getContext('2d'); x.scale(sc, sc); x.textBaseline = 'top';
+  const x = hiC.x;
+  x.save();
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+  x.clearRect(s.hx, s.hy, s.hw, s.hh);
+  x.beginPath(); x.rect(s.hx, s.hy, s.hw, s.hh); x.clip();
+  x.setTransform(sc, 0, 0, sc, s.hx, s.hy);
+  x.textAlign = 'left'; x.textBaseline = 'top';
   const RB = rimW(), dz0 = RB + 6, dz1 = band * 0.72, oz0 = band * 0.78, oz1 = band - RB - 5;
   const split = rnd() < 0.45 && dz1 - dz0 > 60;
   const blocks = [];
@@ -1401,15 +1494,19 @@ function renderSlot(s) {
     x.fillStyle = 'rgba(220,224,232,.7)';
     for (let xx = dz0; xx < oz1; xx += rr(2.4, 4.5)) if (rnd() < 0.8) x.fillRect(xx, h + 0.4, 1.1, 1.1);
   }
+  x.restore();
   // pre-filtered 2x mip for wide view (prevents downsampling moire while keeping 4x crisp on close-up)
-  const cLo = document.createElement('canvas');
-  cLo.width = Math.max(1, Math.ceil(c.width / 2)); cLo.height = Math.max(1, Math.ceil(c.height / 2));
-  const xLo = cLo.getContext('2d');
+  const xLo = loC.x;
+  xLo.save();
+  xLo.setTransform(1, 0, 0, 1, 0, 0);
+  xLo.globalAlpha = 1; xLo.globalCompositeOperation = 'source-over';
+  xLo.clearRect(s.lx, s.ly, s.lw, s.lh);
   xLo.imageSmoothingEnabled = true;
   if ('imageSmoothingQuality' in xLo) xLo.imageSmoothingQuality = 'high';
-  xLo.drawImage(c, 0, 0, cLo.width, cLo.height);
-  s.c = c;
-  s.cLo = cLo;
+  xLo.drawImage(hiC, s.hx, s.hy, s.hw, s.hh, s.lx, s.ly, s.lw, s.lh);
+  xLo.restore();
+  s.ready = true;
+  s.dirty = false;
 }
 function rimW() { return Math.max(3, (RO - R) * 0.065 * C.rimWidth); }
 function drawRing(dt) {
@@ -1458,6 +1555,8 @@ function drawRing(dt) {
   S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.06 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.6 * C.rimBright; S.stroke();
   S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; S.stroke();
   const effScale = cam.z * DPR;
+  const useHi = effScale >= 2.2;
+  const regenProb = Math.min(0.2, 0.02 * dt * 60);
   let regen = halo.active ? 2 : 1;
   let slotBudget = 2;
   for (const s of slots) {
@@ -1466,17 +1565,20 @@ function drawRing(dt) {
     const mid = R + band * 0.42;
     const sp = toScreen(cx + Math.cos(A) * mid, cy + Math.sin(A) * mid);
     if (sp.x < -140 || sp.x > W + 140 || sp.y < -140 || sp.y > H + 140) continue;
-    if (!s.c) {
+    if (!s.ready || s.dirty) {
       if (slotBudget > 0) { renderSlot(s); slotBudget--; }
-      else continue;
-    } else if (!halo.active && regen > 0 && slotBudget > 0 && rnd() < 0.02) {
+      else if (!s.ready) continue;
+    } else if (!halo.active && regen > 0 && slotBudget > 0 && rnd() < regenProb) {
       renderSlot(s); regen--; slotBudget--;
     }
-    const img = (effScale >= 2.2 || !s.cLo) ? s.c : s.cLo;
+    const atlas = useHi ? slotAtlasHi[s.hiPage] : slotAtlasLo[s.loPage];
+    if (!atlas) continue;
+    const ax = useHi ? s.hx : s.lx, ay = useHi ? s.hy : s.ly;
+    const aw = useHi ? s.hw : s.lw, ah = useHi ? s.hh : s.lh;
     S.save(); S.rotate(A);
     const hh = s.hpx + 2;
-    S.drawImage(img, R, -hh / 2, band, hh);
-    if (s.flash > 0.02) { S.globalCompositeOperation = 'lighter'; S.globalAlpha = s.flash; S.drawImage(img, R, -hh / 2, band, hh); S.globalAlpha = 1; S.globalCompositeOperation = 'source-over'; }
+    S.drawImage(atlas, ax, ay, aw, ah, R, -hh / 2, band, hh);
+    if (s.flash > 0.02) { S.globalCompositeOperation = 'lighter'; S.globalAlpha = s.flash; S.drawImage(atlas, ax, ay, aw, ah, R, -hh / 2, band, hh); S.globalAlpha = 1; S.globalCompositeOperation = 'source-over'; }
     S.restore();
   }
   // rims
@@ -1539,31 +1641,35 @@ function drawStage(dt, elapsed) {
   tx.fillStyle = `rgba(0,0,0,${0.05 + env * 0.05})`; tx.fillRect(0, 0, ws, ws);
   tx.globalCompositeOperation = 'source-over';
   tx.save(); tx.translate(R + 2, R + 2); tx.lineCap = 'round';
-  const rPathW = new Path2D(), rPathP = new Path2D();
+  runnerSegsW.length = 0; runnerSegsP.length = 0;
   for (let i = 0; i < runners.length; i++) {
     const r = runners[i];
     r.t += dt * C.runnerSpeed * (r.mode === 1 ? r.sp * surge : r.mode === 2 ? r.sp + 1.3 * r.t * r.t : r.sp);
     if (r.t >= 1) { runners[i] = newRunner(false); continue; }
     const p = qpt(r.cv, r.t);
-    const rp = r.b ? rPathP : rPathW;
-    rp.moveTo(r.px, r.py); rp.lineTo(p.x, p.y);
+    const rp = r.b ? runnerSegsP : runnerSegsW;
+    rp.push(r.px, r.py, p.x, p.y);
     r.px = p.x; r.py = p.y;
   }
   tx.strokeStyle = `rgba(250,251,255,${Math.min(1, 0.75 * C.runnerBright)})`;
   tx.lineWidth = 0.9 * C.runnerWidth;
-  tx.stroke(rPathW);
+  strokeSegs(tx, runnerSegsW);
   tx.strokeStyle = `rgba(240,166,198,${Math.min(1, 0.9 * C.runnerBright)})`;
   tx.lineWidth = 1.3 * C.runnerWidth;
-  tx.stroke(rPathP);
+  strokeSegs(tx, runnerSegsP);
   tx.restore();
   S.drawImage(trailC, -R - 2, -R - 2, ws, ws);
   S.restore();
   camT(S, DPR);
   // ring occlusion: the web darkens toward the ring, separating the two planes
   if (C.ringShadow > 0) {
-    const sg = S.createRadialGradient(cx, cy, R - 110, cx, cy, R);
-    sg.addColorStop(0, 'rgba(4,5,6,0)'); sg.addColorStop(1, `rgba(4,5,6,${Math.min(1, 0.8 * C.ringShadow)})`);
-    S.globalCompositeOperation = 'source-over'; S.globalAlpha = 1; S.fillStyle = sg;
+    const sk = `${cx.toFixed(1)},${cy.toFixed(1)},${R.toFixed(1)},${C.ringShadow}`;
+    if (gradCache.ringShadowKey !== sk) {
+      const sg = S.createRadialGradient(cx, cy, R - 110, cx, cy, R);
+      sg.addColorStop(0, 'rgba(4,5,6,0)'); sg.addColorStop(1, `rgba(4,5,6,${Math.min(1, 0.8 * C.ringShadow)})`);
+      gradCache.ringShadow = sg; gradCache.ringShadowKey = sk;
+    }
+    S.globalCompositeOperation = 'source-over'; S.globalAlpha = 1; S.fillStyle = gradCache.ringShadow;
     S.beginPath(); S.arc(cx, cy, R, 0, TAU); S.arc(cx, cy, R - 110, 0, TAU, true); S.fill('evenodd');
   }
 
@@ -1615,9 +1721,13 @@ function drawStage(dt, elapsed) {
     const a0 = pal ? pal.atmos0 : '190,180,240';
     const a1 = pal ? pal.atmos1 : '150,145,210';
     const atmBrt = halo.active ? (0.85 + halo.outBright * 0.65) : 1;
-    const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7);
-    ag.addColorStop(0, `rgba(${a0},${Math.min(1, 0.07 * C.atmos * atmBrt)})`); ag.addColorStop(0.4, `rgba(${a1},${Math.min(1, 0.028 * C.atmos * atmBrt)})`); ag.addColorStop(1, 'rgba(0,0,0,0)');
-    S.globalAlpha = 1; S.fillStyle = ag; S.beginPath(); S.arc(cx, cy, RMAX, 0, TAU); S.arc(cx, cy, RO, 0, TAU, true); S.fill('evenodd');
+    const ak = `${cx.toFixed(1)},${cy.toFixed(1)},${RO.toFixed(1)},${RMAX.toFixed(1)},${a0},${a1},${C.atmos},${atmBrt.toFixed(2)}`;
+    if (gradCache.atmosKey !== ak) {
+      const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7);
+      ag.addColorStop(0, `rgba(${a0},${Math.min(1, 0.07 * C.atmos * atmBrt)})`); ag.addColorStop(0.4, `rgba(${a1},${Math.min(1, 0.028 * C.atmos * atmBrt)})`); ag.addColorStop(1, 'rgba(0,0,0,0)');
+      gradCache.atmos = ag; gradCache.atmosKey = ak;
+    }
+    S.globalAlpha = 1; S.fillStyle = gradCache.atmos; S.beginPath(); S.arc(cx, cy, RMAX, 0, TAU); S.arc(cx, cy, RO, 0, TAU, true); S.fill('evenodd');
   }
   if (tinted) S.globalCompositeOperation = 'source-over';
   drawOuterNear();
@@ -1643,9 +1753,13 @@ function drawStage(dt, elapsed) {
   drawBokeh(dt);
   if (C.vignette > 0) {
     S.setTransform(DPR, 0, 0, DPR, 0, 0);
-    const vg = S.createRadialGradient(W * 0.45, H * 0.5, Math.min(W, H) * 0.35, W * 0.45, H * 0.5, Math.hypot(W, H) * 0.62);
-    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(0,0,0,${Math.min(1, 0.75 * C.vignette)})`);
-    S.fillStyle = vg; S.fillRect(0, 0, W, H);
+    const vk = `${W.toFixed(1)},${H.toFixed(1)},${C.vignette}`;
+    if (gradCache.vignetteKey !== vk) {
+      const vg = S.createRadialGradient(W * 0.45, H * 0.5, Math.min(W, H) * 0.35, W * 0.45, H * 0.5, Math.hypot(W, H) * 0.62);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(0,0,0,${Math.min(1, 0.75 * C.vignette)})`);
+      gradCache.vignette = vg; gradCache.vignetteKey = vk;
+    }
+    S.fillStyle = gradCache.vignette; S.fillRect(0, 0, W, H);
   }
 
   drawCallout();
@@ -1654,7 +1768,7 @@ function drawStage(dt, elapsed) {
 /* ---------- callout box with leader line (follows the camera) ---------- */
 const CHECKS = [['STABILITY CHECK', 'CFL = |u| Δt / Δx'], ['MASS CONSERVATION', 'Σ ρ dV = const'], ['RESIDUAL NORM', 'r = ‖b − A·u‖₂'],
   ['BOUNDARY', 'u · n = 0  on ∂Ω'], ['PROJECTION', '∇²p = ∇ · u* / Δt']];
-let chkI = 0;
+let chkI = 0, lastChkX = -9999, lastChkY = -9999;
 const chkEl = document.getElementById('chk');
 let calloutWidth = 0, calloutHeight = 0;
 new ResizeObserver(() => {
@@ -1666,15 +1780,20 @@ function drawCallout() {
   const anchor = toScreen(cx + Math.cos(a) * (RO + 30), cy + Math.sin(a) * (RO + 30));
   const box = toScreen(cx + Math.cos(a) * (RO + 30) + 120, cy + Math.sin(a) * (RO + 30) - 40);
   const bx = Math.min(W - calloutWidth - 12, Math.max(8, box.x)), by = Math.min(H - calloutHeight - 12, Math.max(40, box.y));
-  chkEl.style.transform = `translate(${bx}px,${by}px)`;
+  const rbx = Math.round(bx * 2) / 2, rby = Math.round(by * 2) / 2;
+  if (rbx !== lastChkX || rby !== lastChkY) {
+    lastChkX = rbx; lastChkY = rby;
+    chkEl.style.transform = `translate(${rbx}px,${rby}px)`;
+  }
   S.strokeStyle = 'rgba(230,233,238,.55)'; S.lineWidth = 0.8;
   S.beginPath(); S.moveTo(anchor.x, anchor.y); S.lineTo(bx, by + 12); S.stroke();
   S.fillStyle = '#fff'; S.fillRect(anchor.x - 1.5, anchor.y - 1.5, 3, 3);
 }
 setInterval(() => {
-  if (window.__magpieActive) return;
+  if (window.__wpPaused || window.__magpieActive) return;
   chkEl.style.opacity = 0;
   setTimeout(() => {
+    if (window.__wpPaused || window.__magpieActive) return;
     chkI = (chkI + 1) % CHECKS.length;
     document.getElementById('chkK').textContent = CHECKS[chkI][0];
     document.getElementById('chkV').textContent = CHECKS[chkI][1];
@@ -1687,7 +1806,7 @@ setInterval(() => {
    ========================================================= */
 const segs = document.querySelectorAll('.kpi .seg i');
 function kpiTick() {
-  if (window.__magpieActive) return;
+  if (window.__wpPaused || window.__magpieActive) return;
   segs.forEach(s => s.style.width = rr(25, 100) + '%');
   const m = 5 + (rnd() * 6 | 0);
   document.getElementById('stBig').textContent = `${m} / 11 METHODS · ${11 - m} PENDING`;
@@ -1706,7 +1825,7 @@ const VERBS = ['build', 'check', 'read', 'qa', 'build', 'check'];
 const feed = document.getElementById('feed');
 let feedN = 37;
 function feedPush() {
-  if (window.__magpieActive) return;
+  if (window.__wpPaused || window.__magpieActive) return;
   const v = pick(VERBS), d = document.createElement('div');
   d.innerHTML = `<span class="n">${String(feedN++).padStart(3, '0')}</span><span class="vb ${v}">${v}</span>${pick(ACTS)}`;
   feed.appendChild(d);
@@ -1732,7 +1851,7 @@ function codeHtml(l, n) {
   return out;
 }
 function codeTick() {
-  if (window.__magpieActive) return;
+  if (window.__wpPaused || window.__magpieActive) return;
   const l = CODE[cLine];
   cChar += 2;
   if (cChar > codeStr(l).length + 6) {
@@ -1761,7 +1880,7 @@ function renderRoutes() {
   });
   routesEl.innerHTML = h;
 }
-setInterval(() => { if (window.__magpieActive) return; const i = (rnd() * ROUTES.length) | 0; rState[i] = (rState[i] + 1) % 4; renderRoutes(); }, 500);
+setInterval(() => { if (window.__wpPaused || window.__magpieActive) return; const i = (rnd() * ROUTES.length) | 0; rState[i] = (rState[i] + 1) % 4; renderRoutes(); }, 500);
 renderRoutes();
 
 // --- agents ---
@@ -1813,7 +1932,7 @@ function drawAdv(dt) {
   }
   x.stroke();
 }
-setInterval(() => { if (window.__magpieActive) return; const b = document.querySelectorAll('#advBtns span'); const i = [...b].findIndex(s => s.classList.contains('on')); if (i >= 0) b[i].classList.remove('on'); b[((i < 0 ? 0 : i) + 1) % 3].classList.add('on'); }, 1400);
+setInterval(() => { if (window.__wpPaused || window.__magpieActive) return; const b = document.querySelectorAll('#advBtns span'); const i = [...b].findIndex(s => s.classList.contains('on')); if (i >= 0) b[i].classList.remove('on'); b[((i < 0 ? 0 : i) + 1) % 3].classList.add('on'); }, 1400);
 
 function drawDiff() {
   if (window.__magpieActive && typeof window.__drawMagpieDiff === 'function') {
@@ -1902,16 +2021,20 @@ function drawIdx() {
 /* =========================================================
    LOOP
    ========================================================= */
-let last = performance.now(), panelTick = 0;
+let last = performance.now(), panelTick = 0, ctxLost = false;
 function frame(now) {
   const elapsed = Math.max(0, (now - last) / 1000);
   const dt = Math.min(0.05, elapsed); last = now; T += dt;
-  drawStage(dt, elapsed);
-  if (window.__wpShowUI !== false) {
-    drawAdv(dt);
-    if ((panelTick++ % 3) === 0) {
-      drawDiff(); drawVal(); drawIdx(); agentsTick(dt * 3);
+  try {
+    drawStage(dt, elapsed);
+    if (window.__wpShowUI !== false) {
+      drawAdv(dt);
+      if ((panelTick++ % 3) === 0) {
+        drawDiff(); drawVal(); drawIdx(); agentsTick(dt * 3);
+      }
     }
+  } catch (e) {
+    S = S_MAIN;
   }
   requestAnimationFrame(frame);
 }
@@ -1926,11 +2049,20 @@ function resizeAll(force) {
   resizeStage(); resizePanels(); ready = true;
   if (!started) { started = true; last = performance.now(); requestAnimationFrame(frame); }
 }
+stage.addEventListener('contextlost', e => {
+  e.preventDefault();
+  ctxLost = true;
+});
+stage.addEventListener('contextrestored', () => {
+  ctxLost = false;
+  lastStageKey = '';
+  resizeAll(true);
+});
 const origFrame = frame;
 frame = function frame(now) {
   // The host may suspend animation frames for the entire pause.
   if (window.__wpResumedAt > last) last = window.__wpResumedAt;
-  if (window.__wpPaused) { last = now; requestAnimationFrame(frame); return; }
+  if (window.__wpPaused || ctxLost) { last = now; requestAnimationFrame(frame); return; }
   if (ready) origFrame(now); else { last = now; requestAnimationFrame(frame); }
 };
 new ResizeObserver(() => { clearTimeout(rzT); rzT = setTimeout(resizeAll, 120); }).observe(document.getElementById('stageWrap'));
@@ -1970,7 +2102,7 @@ function applyRebuilds() {
   if (!ready) return;
   if (rebuildQ.has('resize')) { resizeAll(true); rebuildQ.clear(); return; }
   if (rebuildQ.has('web')) buildWeb();
-  if (rebuildQ.has('slots')) slots.forEach(s => s.c = null);
+  if (rebuildQ.has('slots')) slots.forEach(s => s.dirty = true);
   if (rebuildQ.has('flyers')) initFlyers();
   rebuildQ.clear();
 }
@@ -2135,7 +2267,7 @@ function syncPanel() {
     try {
       if (data && (data.lang === 'zh' || data.lang === 'en') && data.lang !== halo.lang) {
         halo.lang = data.lang;
-        slots.forEach(s => { if (s.live) s.c = null; });
+        slots.forEach(s => { if (s.live) s.dirty = true; });
       }
       if (data && typeof data.modelColor === 'boolean') halo.modelColor = data.modelColor;
       if (data && data.modelColors && typeof data.modelColors === 'object') {
