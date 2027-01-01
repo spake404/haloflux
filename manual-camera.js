@@ -31,9 +31,7 @@
       targetZ = manualZoom ?? (active ? targetZ : clamp(cam?.z ?? 1, MIN_Z, MAX_Z));
     }
   }
-  let refreshStageRect, stageRect;
   function setGeometry(g) {
-    refreshStageRect?.();
     W = g.W; H = g.H; rotated = !!g.rotated;
     refX = g.cx + (g.R + g.RO) / 2; refY = g.cy;
   }
@@ -87,19 +85,9 @@
     return 'manual';
   }
 
-  function onNormalizedPointer(clientX, clientY) {
-    if (stageRect) onPointerMove(clientX, clientY, stageRect);
-  }
   function bind(stage, cam, { toggleMode, touch } = {}) {
-    stageRect = stage.getBoundingClientRect();
-    refreshStageRect = () => { stageRect = stage.getBoundingClientRect(); };
-    window.addEventListener('resize', refreshStageRect);
-    window.addEventListener('scroll', refreshStageRect, true);
-    new ResizeObserver(refreshStageRect).observe(stage);
     window.addEventListener('mousemove', e => {
-      if (e.sourceCapabilities?.firesTouchEvents) return;
-      if (!stageRect.width || !stageRect.height) refreshStageRect();
-      onPointerMove(e.clientX, e.clientY, stageRect);
+      if (!e.sourceCapabilities?.firesTouchEvents) onPointerMove(e.clientX, e.clientY, stage.getBoundingClientRect());
     });
     // Only the canvas can consume wheel events. Overlay and feed scrolling stays native.
     window.addEventListener('wheel', e => {
@@ -132,5 +120,5 @@
     }
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) stage.addEventListener(type, track, { passive: false });
   }
-  window.__haloCam = { normalizeMode, configure, setGeometry, isManualActive, getState, onWheel, onPointerMove, onNormalizedPointer, onPinch, onDrag, reset, step, bind };
+  window.__haloCam = { normalizeMode, configure, setGeometry, isManualActive, getState, onWheel, onPointerMove, onPinch, onDrag, reset, step, bind };
 })();
