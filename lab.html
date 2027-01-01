@@ -925,22 +925,31 @@ function hazeEnv(h) {
 }
 const EDGE_A = [0.28, 0.62, 1];
 const strandSegs = [[], [], []];
-const runnerSegsW = [], runnerSegsB = [];
+const runnerSegsW = [], runnerSegsB = [], rimSegs = [];
 const gradCache = { ringShadow: null, ringShadowKey: '', atmos: null, atmosKey: '', vignette: null, vignetteKey: '' };
-function strokeSegs(ctx, arr) {
-  if (!arr.length) return;
-  ctx.beginPath();
-  for (let i = 0; i < arr.length; i += 4) {
-    ctx.moveTo(arr[i], arr[i + 1]);
-    ctx.lineTo(arr[i + 2], arr[i + 3]);
-  }
-  ctx.stroke();
+function segVis(x0, y0, x1, y1, pad) {
+  const hw = W / (2 * cam.z) + pad, hh = H / (2 * cam.z) + pad;
+  const minX = cam.x - hw, maxX = cam.x + hw, minY = cam.y - hh, maxY = cam.y + hh;
+  return !(Math.max(x0, x1) < minX || Math.min(x0, x1) > maxX || Math.max(y0, y1) < minY || Math.min(y0, y1) > maxY);
 }
-function drawStrands(Lr, collect) {
+function strokeLine(ctx, x0, y0, x1, y1) {
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+}
+function strokeSegs(ctx, arr, cull = false) {
+  if (!arr.length) return;
+  const pad = cull ? 40 / Math.max(1, cam.z) : 0;
+  for (let i = 0; i < arr.length; i += 4) {
+    const x0 = arr[i], y0 = arr[i + 1], x1 = arr[i + 2], y1 = arr[i + 3];
+    if (cull && !segVis(x0, y0, x1, y1, pad)) continue;
+    strokeLine(ctx, x0, y0, x1, y1);
+  }
+}
+function drawStrands(Lr, collect, alphaScale = 1) {
   const span = RMAX - RO - 20, r0 = RO + 3, rot = ringRot * Lr.rotK + Lr.off;
   const lenM = halo.active ? (0.78 + halo.load * 0.28 + halo.burst * 0.34) : 1;
   const brtM = halo.active ? (0.82 + halo.load * 0.22 + halo.outBright * 0.62) : 1;
   const glwM = halo.active ? (0.85 + halo.outBright * 0.95) : 1;
+  const pad = 40 / Math.max(1, cam.z);
   S.lineCap = 'butt';
   for (const w of Lr.wedges) {
     if (!w.vis) continue;
@@ -948,7 +957,7 @@ function drawStrands(Lr, collect) {
     if (L < 3) continue;
     const a0 = normA(w.i0 * Lr.step + rot), a1 = a0 + w.n * Lr.step;
     if (a1 < -thS - 0.03 || a0 > thS + 0.03) continue;
-    const alpha = Math.min(1, w.lum * Lr.lumK * (0.3 + 0.7 * Math.min(1, w.len * 1.8)) * C.beamBright * brtM * (Lr.dyn === 'bounce' ? C.beamBounce : 1));
+    const alpha = Math.min(1, w.lum * Lr.lumK * (0.3 + 0.7 * Math.min(1, w.len * 1.8)) * C.beamBright * brtM * (Lr.dyn === 'bounce' ? C.beamBounce : 1)) * alphaScale;
     if (alpha < 0.005) continue;
     const lwW = Lr.lw * w.lwK * C.beamWidth;
     strandSegs[0].length = 0; strandSegs[1].length = 0; strandSegs[2].length = 0;
@@ -958,7 +967,8 @@ function drawStrands(Lr, collect) {
       const pr = w.prof[k];
       const l = L * pr * (0.5 + 0.5 * Math.sqrt(edge)) * (0.92 + 0.08 * Math.sin(T * w.pf[k] + w.pp[k]));
       const solid = l * (Lr.solidK + 0.3 * pr * (1 - Lr.solidK));
-      strandSegs[b].push(cx + ca * r0, cy + sa * r0, cx + ca * (r0 + solid), cy + sa * (r0 + solid));
+      const x0 = cx + ca * r0, y0 = cy + sa * r0, x1 = cx + ca * (r0 + solid), y1 = cy + sa * (r0 + solid);
+      if (segVis(x0, y0, x1, y1, pad)) strandSegs[b].push(x0, y0, x1, y1);
       if (!collect) continue;
       const tail = l - solid, da = alpha * EDGE_A[b];
       if (tail > 6) for (let d = 0; d < 2; d++) {
@@ -969,40 +979,44 @@ function drawStrands(Lr, collect) {
       if ((k + (T * 12 | 0)) % 4 === 0) collect.tip.push(ca, sa, l, da);
     }
     S.strokeStyle = GR['s' + w.tint]; S.lineWidth = lwW;
-    for (let b = 0; b < 3; b++) { S.globalAlpha = alpha * EDGE_A[b]; strokeSegs(S, strandSegs[b]); }
-    if (w.lum > 0.85 && C.beamGlow > 0) { S.globalAlpha = Math.min(1, alpha * 0.06 * C.beamGlow * glwM); S.lineWidth = lwW * 2.5; strokeSegs(S, strandSegs[2]); }
+    for (let b = 0; b < 3; b++) { if (strandSegs[b].length) { S.globalAlpha = alpha * EDGE_A[b]; strokeSegs(S, strandSegs[b]); } }
+    if (w.lum > 0.85 && C.beamGlow > 0 && strandSegs[2].length) { S.globalAlpha = Math.min(1, alpha * 0.06 * C.beamGlow * glwM); S.lineWidth = lwW * 2.5; strokeSegs(S, strandSegs[2]); }
   }
 }
 const hash = x => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };
-function radialLines(a0, a1, st, r0, L, seed, lo) {
-  S.beginPath();
+function strokeRadialLines(a0, a1, st, r0, L, seed, lo, glowA, glowW, fineA, fineW) {
+  const pad = 40 / Math.max(1, cam.z);
   let k = 0;
   for (let a = a0; a < a1; a += st, k++) {
     const l = L * (lo + (1 - lo) * hash(k + seed)), ca = Math.cos(a), sa = Math.sin(a);
-    S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * (r0 + l), cy + sa * (r0 + l));
+    const x0 = cx + ca * r0, y0 = cy + sa * r0, x1 = cx + ca * (r0 + l), y1 = cy + sa * (r0 + l);
+    if (!segVis(x0, y0, x1, y1, pad)) continue;
+    if (glowA > 0.002) { S.globalAlpha = glowA; S.lineWidth = glowW; strokeLine(S, x0, y0, x1, y1); }
+    if (fineA > 0.002) { S.globalAlpha = fineA; S.lineWidth = fineW; strokeLine(S, x0, y0, x1, y1); }
   }
 }
 /* ---- fly-out streaks: shoot outward and never retract, interleaved with the beams ----
    singles: sparse, dimmer, respawn forever
    bursts : packets of parallel streaks launched together on the beat, brighter, die at the edge */
-let flyers = [], flyBands = [];
+let flyers = [], flyBands = [], flyBurstId = 0;
 function newFlyBand() { return { a: rr(-thS, thS), w: rr(0.01, 0.05), life: rr(2, 6) }; }
 function newFlyer(init) {
   let a;
   if (rnd() < 0.5) { const b = pick(flyBands); a = b.a + gauss() * b.w; } else a = rr(-thS, thS);
   return {
     a: a - ringRot, len: 20 + Math.pow(rnd(), 2) * 320, r: init ? rr(RO, RMAX) : RO + rr(0, 25),
-    sp: rr(260, 900), lw: rnd() < 0.08 ? rr(1.2, 1.7) : rr(0.5, 1), lv: rnd() < 0.12 ? 1 : 0, tint: rnd() < 0.22 ? 1 : 0, burst: false
+    sp: rr(260, 900), lw: rnd() < 0.08 ? rr(1.2, 1.7) : rr(0.5, 1), lv: rnd() < 0.12 ? 1 : 0, tint: rnd() < 0.22 ? 1 : 0, burst: false, pid: 0
   };
 }
 function spawnFlyBurst() {
   if (document.hidden || !ready || flyers.length >= 4500) return;
+  const pid = ++flyBurstId;
   const a = rr(-thS, thS) * 0.95, n = Math.max(1, Math.round((14 + (rnd() * 30 | 0)) * C.burstSize)), spread = rr(0.01, 0.045);
   const sp = rr(450, 1150), len = rr(70, 320), r0 = RO + rr(0, 8), tint = rnd() < 0.3 ? 1 : 0, lv = rnd() < 0.45 ? 2 : 1;
   for (let i = 0; i < n; i++) {
     flyers.push({
       a: a + (i / n - 0.5) * spread + gauss() * 0.0015 - ringRot, len: len * rr(0.7, 1.15), r: r0 - rr(0, len * 0.35),
-      sp: sp * rr(0.92, 1.08), lw: rnd() < 0.2 ? 1.3 : rr(0.6, 1), lv, tint, burst: true
+      sp: sp * rr(0.92, 1.08), lw: rnd() < 0.2 ? 1.3 : rr(0.6, 1), lv, tint, burst: true, pid
     });
   }
 }
@@ -1024,70 +1038,81 @@ function onBeatFlyers() {
   for (let i = 0; i < n; i++) setTimeout(spawnFlyBurst, i * rr(20, 120));
 }
 const FLY_A = [0.16, 0.36, 0.7];
-function drawFlyers(bursts) {
+const flySegs = Array.from({ length: 12 }, () => []);
+function drawFlyers(bursts, farAlphaScale = 1) {
   const pal = activeHaloPalette();
-  const alphaScale = bursts && pal ? pal.burstAlphaScale : 1;
-  const buckets = {};
+  const alphaScale = (bursts && pal ? pal.burstAlphaScale : 1) * farAlphaScale;
+  const pad = 40 / Math.max(1, cam.z);
+  for (let k = 0; k < 12; k++) flySegs[k].length = 0;
   for (const f of flyers) {
     if (f.burst !== bursts) continue;
     const a = normA(f.a + ringRot);
     if (a < -thS - 0.05 || a > thS + 0.05) continue;
-    const key = f.tint * 10 + f.lv + (f.lw > 1.15 ? 100 : 0) + (f.burst ? 1000 : 0);
-    (buckets[key] || (buckets[key] = [])).push(f, a);
+    const r0 = Math.max(RO + 3, f.r - f.len), r1 = f.r;
+    if (r1 <= r0) continue;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const x0 = cx + ca * r0, y0 = cy + sa * r0, x1 = cx + ca * r1, y1 = cy + sa * r1;
+    if (!segVis(x0, y0, x1, y1, pad)) continue;
+    const k = (f.tint ? 6 : 0) + (f.lw > 1.15 ? 3 : 0) + f.lv;
+    flySegs[k].push(x0, y0, x1, y1);
   }
-  for (const key in buckets) {
-    const arr = buckets[key], f0 = arr[0];
-    S.strokeStyle = f0.tint ? GR.f1 : GR.f0; S.globalAlpha = Math.min(1, FLY_A[f0.lv] * (f0.burst ? C.burstBright : C.flyerBright)) * alphaScale; S.lineWidth = ((key % 1000) >= 100 ? 1.5 : 0.8) * C.flyerWidth;
-    S.beginPath();
-    for (let i = 0; i < arr.length; i += 2) {
-      const f = arr[i], a = arr[i + 1], r0 = Math.max(RO + 3, f.r - f.len), r1 = f.r;
-      if (r1 <= r0) continue;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      S.moveTo(cx + ca * r0, cy + sa * r0); S.lineTo(cx + ca * r1, cy + sa * r1);
-    }
-    S.stroke();
+  const bright = bursts ? C.burstBright : C.flyerBright;
+  for (let k = 0; k < 12; k++) {
+    const pts = flySegs[k];
+    if (!pts.length) continue;
+    const tint = k >= 6 ? 1 : 0, rem = k - tint * 6, thick = rem >= 3 ? 1 : 0, lv = rem - thick * 3;
+    S.strokeStyle = tint ? GR.f1 : GR.f0;
+    S.globalAlpha = Math.min(1, FLY_A[lv] * bright) * alphaScale;
+    S.lineWidth = (thick ? 1.5 : 0.8) * C.flyerWidth;
+    for (let i = 0; i < pts.length; i += 4) strokeLine(S, pts[i], pts[i + 1], pts[i + 2], pts[i + 3]);
   }
   S.globalAlpha = 1;
 }
-function drawOuterFar() {
+function drawOuterFar(alphaScale = 1) {
   const span = RMAX - RO - 20, r0 = RO + 3;
-  // haze bundles 鈥?very dense, faint lines that merge into soft bands
+  // haze bundles — very dense, faint lines that merge into soft bands
   for (const h of hazes) {
     const e = hazeEnv(h); if (e <= 0.01) continue;
     if (h.seed === undefined) h.seed = rnd() * 1000;
     const L = h.cur * span;
-    radialLines(h.a + ringRot - h.w / 2, h.a + ringRot + h.w / 2, OSTEP * 0.55, r0, L, h.seed, 0.45);
     S.strokeStyle = activeHaloPalette() ? GR['h' + h.tint] : GR['s' + (h.tint === 1 ? 0 : h.tint === 2 ? 2 : 1)];
-    S.globalAlpha = Math.min(1, h.alpha * e * 0.05 * C.hazeBright); S.lineWidth = 2.2; S.stroke();
-    S.globalAlpha = Math.min(1, h.alpha * e * 0.6 * C.hazeBright); S.lineWidth = 0.55; S.stroke();
+    strokeRadialLines(
+      h.a + ringRot - h.w / 2, h.a + ringRot + h.w / 2, OSTEP * 0.55, r0, L, h.seed, 0.45,
+      Math.min(1, h.alpha * e * 0.05 * C.hazeBright) * alphaScale, 2.2,
+      Math.min(1, h.alpha * e * 0.6 * C.hazeBright) * alphaScale, 0.55
+    );
   }
-  drawStrands(strandLayers[0], null);   // far strands
-  drawStrands(strandLayers[1], null);   // mid strands
-  drawFlyers(false);                    // single fly-outs live in the background
+  drawStrands(strandLayers[0], null, alphaScale);   // far strands
+  drawStrands(strandLayers[1], null, alphaScale);   // mid strands
+  drawFlyers(false, alphaScale);                    // single fly-outs live in the background
   S.globalAlpha = 1;
 }
 function drawOuterNear() {
   const pal = activeHaloPalette();
-  const r0 = RO + 3;
+  const r0 = RO + 3, pad = 40 / Math.max(1, cam.z);
   const col = { dash: [], tip: [] };
   drawStrands(strandLayers[2], col);
   drawStrands(strandLayers[4], col);   // wave / rebound layer
   drawStrands(strandLayers[3], null);   // near thick strokes
   S.strokeStyle = pal ? pal.dashCss : '#fff'; S.lineWidth = 1.05;
   for (const lv of [0.35, 0.65, 1]) {
-    S.globalAlpha = Math.min(1, lv * C.dashBright); S.beginPath();
+    S.globalAlpha = Math.min(1, lv * C.dashBright);
     const dp = col.dash;
     for (let i = 0; i < dp.length; i += 5) {
       const a = dp[i + 4]; if (a > lv || a <= lv - 0.35) continue;
-      S.moveTo(cx + dp[i] * (r0 + dp[i + 2]), cy + dp[i + 1] * (r0 + dp[i + 2])); S.lineTo(cx + dp[i] * (r0 + dp[i + 3]), cy + dp[i + 1] * (r0 + dp[i + 3]));
+      const x0 = cx + dp[i] * (r0 + dp[i + 2]), y0 = cy + dp[i + 1] * (r0 + dp[i + 2]);
+      const x1 = cx + dp[i] * (r0 + dp[i + 3]), y1 = cy + dp[i + 1] * (r0 + dp[i + 3]);
+      if (!segVis(x0, y0, x1, y1, pad)) continue;
+      strokeLine(S, x0, y0, x1, y1);
     }
-    S.stroke();
   }
   S.fillStyle = pal ? pal.tipCss : '#fff';
   for (let i = 0; i < col.tip.length; i += 4) {
-    S.globalAlpha = Math.min(1, col.tip[i + 3] * 1.2);
     const r = r0 + col.tip[i + 2];
-    S.fillRect(cx + col.tip[i] * r - 0.8, cy + col.tip[i + 1] * r - 0.8, 1.6, 1.6);
+    const px = cx + col.tip[i] * r, py = cy + col.tip[i + 1] * r;
+    if (!segVis(px, py, px, py, pad)) continue;
+    S.globalAlpha = Math.min(1, col.tip[i + 3] * 1.2);
+    S.fillRect(px - 0.8, py - 0.8, 1.6, 1.6);
   }
   drawFlyers(true);                     // burst packets are in the foreground
   S.strokeStyle = GR.f0;
@@ -1095,9 +1120,11 @@ function drawOuterNear() {
     if (f.seed === undefined) f.seed = rnd() * 1000;
     const t = f.age / f.life, e = (t < 0.15 ? t / 0.15 : Math.pow(1 - (t - 0.15) / 0.85, 2)) * f.alpha;
     const L = f.len * (0.6 + 0.4 * easeO(Math.min(1, t * 3)));
-    radialLines(f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.45, r0, L, f.seed, 0.4);
-    S.globalAlpha = Math.min(1, e * 0.06 * C.flareBright); S.lineWidth = 2.6; S.stroke();
-    S.globalAlpha = Math.min(1, e * C.flareBright); S.lineWidth = 0.8; S.stroke();
+    strokeRadialLines(
+      f.a + ringRot - f.w / 2, f.a + ringRot + f.w / 2, OSTEP * 0.45, r0, L, f.seed, 0.4,
+      Math.min(1, e * 0.06 * C.flareBright), 2.6,
+      Math.min(1, e * C.flareBright), 0.8
+    );
   }
   S.globalAlpha = 1;
 }
@@ -1167,7 +1194,7 @@ function updateRing(dt) {
 }
 let slotAtlasHi = [], slotAtlasLo = [];
 function packSlotAtlas(slotList, isLo) {
-  const PAD = 4, MAX_W = 4096, MAX_H = 4096;
+  const PAD = 4, MAX_W = 1400, MAX_H = 1024;
   const pages = [];
   let page = null;
   const openPage = () => {
@@ -1527,7 +1554,10 @@ function drawRing(dt) {
   // inner + outer rim bands: Nyquist-safe angular step prevents moire beating while keeping technical ticks
   const minRimStep = 2.2 / Math.max(200, R);
   const rimStep = Math.max(minRimStep, (0.24 / Math.max(0.3, C.rimDensity)) * Math.PI / 180);
-  S.beginPath();
+  const pad = 40 / Math.max(1, cam.z);
+  const vHw = W / (2 * cam.z) + pad, vHh = H / (2 * cam.z) + pad;
+  const vMinX = cam.x - cx - vHw, vMaxX = cam.x - cx + vHw, vMinY = cam.y - cy - vHh, vMaxY = cam.y - cy + vHh;
+  rimSegs.length = 0;
   tick(rimStep, (ca, sa, n, a) => {
     const major = n % 6 === 0;
     const hi = hash(n), ho = hash(n + 77);
@@ -1543,12 +1573,20 @@ function drawRing(dt) {
       li += (dynI - baseI) * A.activity;
       lo += (dynO - baseO) * A.activity;
     }
-    S.moveTo(ca * (R + 1.5), sa * (R + 1.5)); S.lineTo(ca * (R + 1.5 + li), sa * (R + 1.5 + li));
-    S.moveTo(ca * (RO - 1.5), sa * (RO - 1.5)); S.lineTo(ca * (RO - 1.5 - lo), sa * (RO - 1.5 - lo));
+    const ix0 = ca * (R + 1.5), iy0 = sa * (R + 1.5), ix1 = ca * (R + 1.5 + li), iy1 = sa * (R + 1.5 + li);
+    if (!(Math.max(ix0, ix1) < vMinX || Math.min(ix0, ix1) > vMaxX || Math.max(iy0, iy1) < vMinY || Math.min(iy0, iy1) > vMaxY)) {
+      rimSegs.push(ix0, iy0, ix1, iy1);
+    }
+    const ox0 = ca * (RO - 1.5), oy0 = sa * (RO - 1.5), ox1 = ca * (RO - 1.5 - lo), oy1 = sa * (RO - 1.5 - lo);
+    if (!(Math.max(ox0, ox1) < vMinX || Math.min(ox0, ox1) > vMaxX || Math.max(oy0, oy1) < vMinY || Math.min(oy0, oy1) > vMaxY)) {
+      rimSegs.push(ox0, oy0, ox1, oy1);
+    }
   });
   S.globalCompositeOperation = 'lighter';
-  S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.065 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.8 * C.rimBright; S.stroke();
-  S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85; S.stroke();
+  S.strokeStyle = `rgba(${rimCol},${Math.min(1, 0.065 * C.rimBright * rimBoost)})`; S.lineWidth = 1.4 + 1.8 * C.rimBright;
+  strokeSegs(S, rimSegs);
+  S.globalCompositeOperation = 'source-over'; S.strokeStyle = `rgba(${pal ? pal.rim : '240,242,248'},${Math.min(1, 0.85 * C.rimBright * rimBoost)})`; S.lineWidth = 0.85;
+  strokeSegs(S, rimSegs);
   const effScale = cam.z * DPR;
   const useHi = effScale >= 2.2;
   const regenProb = Math.min(0.2, 0.02 * dt * 60);
@@ -1583,14 +1621,17 @@ function drawRing(dt) {
   arc(R, 1.5, 1); arc(R + RB + 3, 0.6, 0.6); arc(RO - RB - 3, 0.6, 0.55);
   S.globalCompositeOperation = 'lighter'; arc(RO, 3.5, 0.1); S.globalCompositeOperation = 'source-over';
   arc(RO, 1.3, 0.95);
-  S.beginPath();
-  tick(1 * Math.PI / 180, (ca, sa) => { S.moveTo(ca * (R - 2), sa * (R - 2)); S.lineTo(ca * (R - 5), sa * (R - 5)); });
+  const rulerCol = pal ? pal.rim : '230,233,240';
+  S.strokeStyle = `rgba(${rulerCol}, 0.5)`; S.lineWidth = 0.6;
+  tick(1 * Math.PI / 180, (ca, sa) => {
+    const x0 = ca * (R - 2), y0 = sa * (R - 2), x1 = ca * (R - 5), y1 = sa * (R - 5);
+    if (!(Math.max(x0, x1) < vMinX || Math.min(x0, x1) > vMaxX || Math.max(y0, y1) < vMinY || Math.min(y0, y1) > vMaxY)) strokeLine(S, x0, y0, x1, y1);
+  });
   tick(0.25 * Math.PI / 180, (ca, sa, n) => {
     const m = ((n % 20) + 20) % 20, L = m === 0 ? 9 : m % 5 === 0 ? 5 : 2.5;
-    S.moveTo(ca * (RO + 2), sa * (RO + 2)); S.lineTo(ca * (RO + 2 + L), sa * (RO + 2 + L));
+    const x0 = ca * (RO + 2), y0 = sa * (RO + 2), x1 = ca * (RO + 2 + L), y1 = sa * (RO + 2 + L);
+    if (!(Math.max(x0, x1) < vMinX || Math.min(x0, x1) > vMaxX || Math.max(y0, y1) < vMinY || Math.min(y0, y1) > vMaxY)) strokeLine(S, x0, y0, x1, y1);
   });
-  const rulerCol = pal ? pal.rim : '230,233,240';
-  S.strokeStyle = `rgba(${rulerCol}, 0.5)`; S.lineWidth = 0.6; S.stroke();
   S.restore();
 }
 
@@ -1706,15 +1747,22 @@ function drawStage(dt, elapsed) {
   const tinted = activeHaloPalette()?.chroma > 0;
   S.globalCompositeOperation = 'lighter';
   S.drawImage(laneC, -lanePad, -lanePad, W + lanePad * 2, H + lanePad * 2);
-  // far outer layers → half-res buffer (skip completely when depthDim is 0)
+  // far outer layers → blurred half-res buffer when depthBlur > 0, otherwise full-res direct
   if (C.depthDim > 0.01) {
-    const F = farC.x;
-    F.setTransform(1, 0, 0, 1, 0, 0); F.globalAlpha = 1; F.globalCompositeOperation = 'source-over'; F.clearRect(0, 0, farC.width, farC.height);
-    camT(F, FS); F.globalCompositeOperation = tinted ? 'source-over' : 'lighter';
-    S = F; drawOuterFar(); S = S_MAIN;
-    S.save(); S.setTransform(DPR, 0, 0, DPR, 0, 0); S.globalCompositeOperation = 'lighter';
-    S.globalAlpha = Math.min(1, C.depthDim); S.drawImage(farC, 0, 0, W, H);
-    S.restore();
+    if (HAS_FILTER && C.depthBlur > 0.01) {
+      const F = farC.x;
+      F.setTransform(1, 0, 0, 1, 0, 0); F.globalAlpha = 1; F.globalCompositeOperation = 'source-over'; F.clearRect(0, 0, farC.width, farC.height);
+      camT(F, FS); F.globalCompositeOperation = tinted ? 'source-over' : 'lighter';
+      S = F; drawOuterFar(1); S = S_MAIN;
+      S.save(); S.setTransform(DPR, 0, 0, DPR, 0, 0); S.globalCompositeOperation = 'lighter';
+      S.filter = `blur(${C.depthBlur}px)`;
+      S.globalAlpha = Math.min(1, C.depthDim); S.drawImage(farC, 0, 0, W, H);
+      S.restore();
+    } else {
+      if (tinted) S.globalCompositeOperation = 'source-over';
+      drawOuterFar(Math.min(1, C.depthDim));
+      if (tinted) S.globalCompositeOperation = 'lighter';
+    }
   }
   // atmosphere: faint scattered light just beyond the ring
   if (C.atmos > 0) {
